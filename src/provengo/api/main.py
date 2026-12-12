@@ -392,6 +392,25 @@ async def seed_virtue_tree(project_id: str) -> dict[str, Any]:
     return {"ok": True, "faces": faces, "roots": roots}
 
 
+@app.post("/api/v1/projects/{project_id}/virtue-tree/import")
+async def import_virtue_tree(project_id: str, body: dict[str, Any]) -> dict[str, Any]:
+    """Import an external virtue-tree.json artifact into this project's PAA v2.1 tree.
+
+    Health is recomputed from the artifact's fruit/rotten atoms by PAA's own engine, so the
+    import doubles as a validation of the model against a real, independently-scored tree.
+    """
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    tree = vt.import_external(body)
+    await vt_repo.upsert_tree(s.database_url, project_id, tree)
+    return {"ok": True, "faces": len(tree["branches"]["items"]),
+            "fruits": len(tree["healthy_fruits"]["items"]),
+            "rotten": len(tree["rotten_fruits"]["items"]),
+            "season": tree["growth"]["current_season"], "phase": tree["growth"]["phase"]}
+
+
 @app.get("/api/v1/projects/{project_id}/virtue-tree/entry")
 async def project_entry_assessment(project_id: str, face: str = "BACKEND") -> dict[str, Any]:
     """Princípio Zero: health-at-entry for a face (risk + recommended action)."""

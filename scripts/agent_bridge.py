@@ -216,6 +216,21 @@ def _project_runtime(name: str) -> dict:
             "readme": _readme_summary(root)}
 
 
+def _virtue_artifact(name: str) -> dict:
+    """Read an external virtue-tree.json artifact if the project has one. Read-only."""
+    root = _proj_dir(name)
+    for rel in ("docs/virtue-tree.json", "docs/virtue_tree.json", "virtue-tree.json",
+                ".virtue/tree.json"):
+        fp = os.path.join(root, rel)
+        if os.path.isfile(fp):
+            try:
+                with open(fp, encoding="utf-8") as fh:
+                    return {"present": True, "source": rel, "tree": json.load(fh)}
+            except (OSError, ValueError) as exc:
+                return {"present": False, "error": f"{type(exc).__name__}: {exc}"}
+    return {"present": False}
+
+
 def _run_codex(prompt: str, model: str | None, timeout: int,
                workspace: str | None = None, write: bool = False,
                project: str | None = None) -> dict:
@@ -338,7 +353,8 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/run", "/sandbox", "/project/scan", "/project/runtime"):
+        if self.path not in ("/run", "/sandbox", "/project/scan", "/project/runtime",
+                             "/project/virtue-artifact"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
@@ -368,6 +384,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/project/runtime":
             try:
                 out = _project_runtime(req.get("project", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            return self._send(200, {"ok": True, **out})
+
+        if self.path == "/project/virtue-artifact":
+            try:
+                out = _virtue_artifact(req.get("project", ""))
             except ValueError as exc:
                 return self._send(400, {"ok": False, "error": str(exc)})
             return self._send(200, {"ok": True, **out})

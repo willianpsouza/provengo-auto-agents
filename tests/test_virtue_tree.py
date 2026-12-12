@@ -71,3 +71,38 @@ def test_seed_from_faces_creates_branches():
     ids = {b["id"] for b in tree["branches"]["items"]}
     assert "B-TESTS" in ids and "B-BACKEND" in ids
     assert len(tree["roots"]["items"]) == 2
+
+
+def test_import_external_maps_atoms_and_recomputes_health():
+    """External artifact (base/q/r on ProvengoONE-style, or weight) -> PAA tree; health measured."""
+    raw = {
+        "growth": {"total_steps": 20},
+        "branches": {"items": [
+            {"face": "BACKEND", "health": 0.90, "assessment": "strong"},
+            {"face": "ALL", "health": 0.80},  # rollup face must be dropped
+        ]},
+        "healthy_fruits": {"items": [
+            {"id": "HF-1", "face": "BACKEND", "base": 0.30, "q": 1.0, "r": 1.0},
+            {"id": "HF-2", "face": "BACKEND", "weight": 0.20},
+        ]},
+        "rotten_fruits": {"items": [
+            {"id": "RF-1", "face": "BACKEND", "weight": -0.10, "debt": "td"},
+        ]},
+        "roots": {"items": [{"id": "R-1", "decision": "Go", "face": "ARCH", "weight": 1.0}]},
+    }
+    tree = vt.import_external(raw)
+    faces = {b["face"] for b in tree["branches"]["items"]}
+    assert "BACKEND" in faces and "ALL" not in faces
+    assert len(tree["healthy_fruits"]["items"]) == 2
+    assert len(tree["rotten_fruits"]["items"]) == 1
+    backend = next(b for b in tree["branches"]["items"] if b["face"] == "BACKEND")
+    # health = (0.30 + 0.20) / (0.50 + 0.10) = 0.833; measured by PAA, not copied
+    assert backend["health"] == round(0.50 / 0.60, 3)
+    assert backend["assessment"] == "strong"  # external assessment preserved
+    assert tree["imported"] is True
+
+
+def test_import_external_derives_steps_from_phase_note():
+    raw = {"growth_state": {"phase_note": "48 steps"}, "healthy_fruits": {"items": []}}
+    tree = vt.import_external(raw)
+    assert tree["growth"]["total_steps"] == 48

@@ -81,13 +81,25 @@ async def onboard(settings: Settings, project_id: str, path: str,
         profile["scan"] = scan_out
         profile["usage"] = out.get("usage")
         await repo.save_onboarding(settings.database_url, project_id, profile, runtime)
-        # Seed the Virtue Tree from the detected faces + stack (one branch per face).
-        faces, roots = vt.faces_and_roots(profile)
-        tree = vt.init_from_faces(faces, roots)
+        # Virtue Tree: import the project's existing virtue-tree.json if it has one (real
+        # decision history), else seed a fresh tree from the detected faces + stack.
+        imported = False
+        try:
+            art = await client.project_virtue_artifact(path)
+        except Exception:  # noqa: BLE001 — artifact is optional; fall back to a seed
+            art = {"present": False}
+        if art.get("present") and isinstance(art.get("tree"), dict):
+            tree = vt.import_external(art["tree"])
+            imported = True
+            faces = [b["face"] for b in tree["branches"]["items"]]
+        else:
+            faces, roots = vt.faces_and_roots(profile)
+            tree = vt.init_from_faces(faces, roots)
         await vt_repo.upsert_tree(settings.database_url, project_id, tree)
         log.info("project.onboarded", project_id=project_id, runtime=runtime,
-                 faces=len(faces))
-        return {"ok": True, "profile": profile, "virtue_tree_seeded": len(faces)}
+                 faces=len(faces), tree_imported=imported)
+        return {"ok": True, "profile": profile, "virtue_tree_seeded": len(faces),
+                "virtue_tree_imported": imported}
     except Exception as exc:  # noqa: BLE001
         await repo.set_status(settings.database_url, project_id, "error")
         log.error("project.onboard.failed", error=f"{type(exc).__name__}: {exc}")

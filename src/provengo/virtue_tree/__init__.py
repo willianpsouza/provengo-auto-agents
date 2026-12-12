@@ -207,8 +207,9 @@ def recompute(tree: dict[str, Any]) -> dict[str, Any]:
         b["health"] = branch_health(tree, face)
         b["fruit_count"] = fc
         b["rotten_count"] = rc
-        b["assessment"] = ("neutral — no fruits yet" if fc == 0 and rc == 0
-                           else f"{fc} fruits / {rc} rotten")
+        if not b.get("assessment"):  # keep an imported external assessment if present
+            b["assessment"] = ("neutral — no fruits yet" if fc == 0 and rc == 0
+                               else f"{fc} fruits / {rc} rotten")
         by_face[face] = b["health"]
     steps = tree.get("growth", {}).get("total_steps", 0)
     modules = len(tree.get("branches", {}).get("items", []))
@@ -216,6 +217,97 @@ def recompute(tree: dict[str, Any]) -> dict[str, Any]:
     tree.setdefault("scoring", {})["by_face"] = by_face
     tree["generated_at"] = _now()
     return tree
+
+
+def _ext_items(raw: dict[str, Any], *keys: str) -> list[dict[str, Any]]:
+    """Read a layer from an external artifact, tolerating {items:[...]} or a bare list."""
+    for k in keys:
+        v = raw.get(k)
+        if isinstance(v, dict) and isinstance(v.get("items"), list):
+            return v["items"]
+        if isinstance(v, list):
+            return v
+    return []
+
+
+def _digits(s: Any) -> int:
+    """First integer found in a string (e.g. '48 steps' -> 48), else 0."""
+    import re
+    m = re.search(r"\d+", str(s or ""))
+    return int(m.group()) if m else 0
+
+
+def import_external(raw: dict[str, Any]) -> dict[str, Any]:
+    """Import a virtue-tree.json produced by the external tool into the PAA v2.1 model.
+
+    The external artifacts are the same methodology family (v2.x/v3.x): healthy-fruit and
+    rotten atoms carry a face + weight (ProvengoONE uses base/q/r instead of weight). We map
+    those atoms into PAA's layers, then recompute — so PAA's own engine reproduces each
+    branch's health from real data. Step count is preserved (drives phase/season); health is
+    measured, not copied, which is exactly what makes the import a validation of the model.
+    """
+    g = raw.get("growth") or raw.get("growth_state") or {}
+    steps = int(g.get("total_steps") or _digits(g.get("phase_note")) or
+                g.get("spring_steps", 0) + g.get("winter_steps", 0) or 0)
+    tree = new_tree(total_modules=0, total_steps=steps)
+
+    skip = {"ALL", "OVERALL", "TOTAL", "PROJECT"}
+    faces: list[str] = []
+
+    def face_of(x: dict[str, Any]) -> str:
+        return str(x.get("face") or "BACKEND").upper()
+
+    for hf in _ext_items(raw, "healthy_fruits", "fruits"):
+        face = face_of(hf)
+        if face in skip:
+            continue
+        weight = hf.get("base", hf.get("weight", 0.0))
+        tree["healthy_fruits"]["items"].append({
+            "id": hf.get("id"), "decision": hf.get("decision", ""),
+            "origin": str(hf.get("origin", "0000")),
+            "age_steps": hf.get("age_steps", hf.get("age_etapas", 0)),
+            "weight": float(weight), "quality": float(hf.get("q", 1.0)),
+            "resilience": float(hf.get("r", 1.0)), "face": face})
+        if face not in faces:
+            faces.append(face)
+
+    for rf in _ext_items(raw, "rotten_fruits"):
+        face = face_of(rf)
+        if face in skip:
+            continue
+        tree["rotten_fruits"]["items"].append({
+            "id": rf.get("id"), "ref": rf.get("ref", ""),
+            "description": rf.get("description", rf.get("debt", "")),
+            "severity": rf.get("severity", "medium"),
+            "weight": float(rf.get("weight", -0.05)), "face": face,
+            "discovered": str(rf.get("discovered", rf.get("origin", "0000"))),
+            "age_steps": rf.get("age_steps", rf.get("age_etapas", 0))})
+        if face not in faces:
+            faces.append(face)
+
+    ext_branches = {face_of(b): b for b in _ext_items(raw, "branches")
+                    if b.get("face") and face_of(b) not in skip}
+    for face in list(ext_branches) + [f for f in faces if f not in ext_branches]:
+        b = ext_branches.get(face, {})
+        tree["branches"]["items"].append({
+            "id": f"B-{face}", "face": face, "health": 0.50,
+            "fruit_count": 0, "rotten_count": 0,
+            "assessment": b.get("assessment", ""),
+            "ext_health": b.get("health")})
+
+    for i, r in enumerate(_ext_items(raw, "roots"), 1):
+        tree["roots"]["items"].append({
+            "id": r.get("id", f"R-{i:03d}"),
+            "decision": r.get("decision", r.get("name", "")),
+            "origin": str(r.get("origin", "0000")),
+            "survived_steps": r.get("survived_steps", 0),
+            "face": str(r.get("face", "FOUNDATION")).upper(),
+            "weight": float(r.get("weight", 1.0))})
+
+    tree["version"] = "2.1.0"
+    tree["imported"] = True
+    tree["generated_from"] = raw.get("generated_from") or "external virtue-tree.json"
+    return recompute(tree)
 
 
 def record_step(tree: dict[str, Any], face: str, ok: bool, decision: str,
