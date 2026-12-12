@@ -181,6 +181,7 @@ Start it yourself (it holds your auth):
 
 ```bash
 make agent-bridge   # exports AGENT_BRIDGE_WORKSPACES=$(pwd)/workspaces, binds locally
+make bridge-dev     # same, under a Go supervisor: auto-reload on change + respawn on crash
 ```
 
 When `AGENT_BRIDGE_TOKEN` is unset the platform still runs fully on local Llama.
@@ -191,10 +192,19 @@ When `AGENT_BRIDGE_TOKEN` is unset the platform still runs fully on local Llama.
 
 Next.js 15 dark dashboard (App Router), 7 live views:
 
-**Overview** · **Live Activity** (real-time SSE feed of what agents are doing) · **Providers**
-(health) · **Agents** · **Workflows** (SVG topology graphs) · **Executions** (history →
-detail: events timeline, artifacts, council proposals side-by-side) · **Evaluation Lab**
-(per-category preferred provider, correctness, latency).
+**Overview** · **Projects** · **Live Activity** (real-time SSE feed of what agents are doing)
+· **Providers** (health) · **Agents** · **Workflows** (SVG topology graphs) · **Executions**
+(history → detail: events timeline, artifacts, council proposals side-by-side) ·
+**Evaluation Lab** (per-category preferred provider, correctness, latency).
+
+### Projects
+
+Register a local host directory (under the agent-bridge `PROJECTS_ROOT`, default
+`~/Programas`); a subscription agent runtime (codex/claude, read-only, host-side) investigates
+the code and stores a **capability profile** (languages, build/test commands, entrypoints, how
+the platform can help). From a project you can launch a council or pipeline run scoped to it,
+and every run is kept in the project's history. The investigation stays on the host — no
+project source is transmitted externally. Applying changes to a project remains a human action.
 
 ---
 
