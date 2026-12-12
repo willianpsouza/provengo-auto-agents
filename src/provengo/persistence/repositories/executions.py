@@ -85,6 +85,26 @@ async def get_execution(database_url: str, execution_id: str) -> dict | None:
     return exe
 
 
+async def list_events_after(database_url: str, after_id: int, limit: int = 100) -> list[dict]:
+    """Global event feed (across executions) with id > after_id, for live streaming."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "SELECT id, execution_id, ts, event_type, agent_id, provider_id, model_id, "
+            "status FROM execution_events WHERE id > %s ORDER BY id LIMIT %s",
+            (after_id, limit),
+        )
+        rows = await cur.fetchall()
+        cols = [d.name for d in cur.description]
+    return [dict(zip(cols, r, strict=True)) for r in rows]
+
+
+async def max_event_id(database_url: str) -> int:
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute("SELECT COALESCE(MAX(id), 0) FROM execution_events")
+        row = await cur.fetchone()
+    return int(row[0]) if row else 0
+
+
 async def get_artifact_meta(database_url: str, artifact_id: str) -> dict | None:
     async with await _conn(database_url) as conn:
         cur = await conn.execute(

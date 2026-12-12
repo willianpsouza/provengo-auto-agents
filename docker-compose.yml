@@ -55,6 +55,8 @@ services:
     container_name: provengo-aa-dashboard
     environment:
       API_BASE_URL: http://api:8100
+      # Browser-reachable base for client-side SSE (host-mapped port).
+      NEXT_PUBLIC_API_BASE: http://127.0.0.1:8100
     ports:
       - "127.0.0.1:${DASHBOARD_PORT:-3100}:3100"
     depends_on: [api]

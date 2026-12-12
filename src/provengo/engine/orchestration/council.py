@@ -16,6 +16,7 @@ from langgraph.graph import END, START, StateGraph
 
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability.logging import bind_execution, get_logger
+from provengo.persistence.repositories import executions as exe_repo
 from provengo.providers.base import AgentTaskRequest, ChatMessage, ChatRequest
 from provengo.providers.gateway import ProviderGateway
 from provengo.settings import Settings
@@ -56,6 +57,9 @@ def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Se
         start = time.perf_counter()
         log.info("council.participant.start", label=p.label,
                  provider=p.provider_id, model=p.model)
+        await exe_repo.record_event(settings.database_url, state.get("execution_id", ""),
+                                    f"participant.start:{p.label}", provider_id=p.provider_id,
+                                    status="RUNNING")
 
         if gateway.is_agent_runtime(p.provider_id):
             runtime = gateway.agent_provider(p.provider_id)
@@ -74,8 +78,12 @@ def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Se
             text, model_id, latency, usage = (
                 resp.text, resp.model, resp.latency_ms, resp.usage.model_dump())
 
+        _ms = (time.perf_counter() - start) * 1000
         log.info("council.participant.done", label=p.label, provider=p.provider_id,
-                 latency_ms=round((time.perf_counter() - start) * 1000, 1))
+                 latency_ms=round(_ms, 1))
+        await exe_repo.record_event(settings.database_url, state.get("execution_id", ""),
+                                    f"participant.done:{p.label}", provider_id=p.provider_id,
+                                    model_id=model_id, duration_ms=_ms, status="COMPLETED")
         result = AgentResult(
             agent_id=f"council:{p.label}", provider_id=p.provider_id,
             model_id=model_id, output=text, latency_ms=latency, usage=usage,
@@ -108,9 +116,14 @@ def make_consolidation_node(gateway: ProviderGateway, settings: Settings) -> Any
         )
         start = time.perf_counter()
         log.info("council.consolidate.start", participants=len(participants))
+        await exe_repo.record_event(settings.database_url, state.get("execution_id", ""),
+                                    "consolidate.start", provider_id="llama", status="RUNNING")
         resp = await provider.chat(req)
-        log.info("council.consolidate.done",
-                 latency_ms=round((time.perf_counter() - start) * 1000, 1))
+        _ms = (time.perf_counter() - start) * 1000
+        log.info("council.consolidate.done", latency_ms=round(_ms, 1))
+        await exe_repo.record_event(settings.database_url, state.get("execution_id", ""),
+                                    "consolidate.done", provider_id="llama",
+                                    duration_ms=_ms, status="AWAITING_APPROVAL")
         result = AgentResult(
             agent_id="council:consolidator", provider_id=resp.provider_id,
             model_id=resp.model, output=resp.text, latency_ms=resp.latency_ms,

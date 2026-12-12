@@ -5,9 +5,15 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Response
+import asyncio
+import json as _json
+from collections.abc import AsyncIterator as _AsyncIterator
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
+from sse_starlette.sse import EventSourceResponse
 
 from provengo.observability import metrics
 
@@ -40,6 +46,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_settings().allowed_hosts + ["*.localhost"])
+# Dashboard (localhost:3100) is a separate origin; allow it to read the live SSE stream.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3100", "http://127.0.0.1:3100"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
 
 
 class ExecuteRequest(BaseModel):
@@ -183,6 +196,25 @@ async def artifact_content(artifact_id: str) -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="artifact path outside store")
     content = p.read_text(errors="replace")[:100000] if p.is_file() else ""
     return {**meta, "content": content}
+
+
+@app.get("/api/v1/stream/events")
+async def stream_events(request: Request) -> EventSourceResponse:
+    """Server-Sent Events: live global activity feed (§21, §22). Tails execution_events."""
+    s = get_settings()
+
+    async def gen() -> _AsyncIterator[dict[str, str]]:
+        last = await exe_repo.max_event_id(s.database_url)
+        while True:
+            if await request.is_disconnected():
+                break
+            rows = await exe_repo.list_events_after(s.database_url, last, limit=100)
+            for r in rows:
+                last = max(last, int(r["id"]))
+                yield {"event": "activity", "data": _json.dumps(r, default=str)}
+            await asyncio.sleep(1.0)
+
+    return EventSourceResponse(gen())
 
 
 @app.get("/api/v1/workflows")
