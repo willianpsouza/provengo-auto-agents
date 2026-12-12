@@ -11,8 +11,10 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from provengo import virtue_tree as vt
 from provengo.observability.logging import get_logger
 from provengo.persistence.repositories import projects as repo
+from provengo.persistence.repositories import virtue_tree as vt_repo
 from provengo.providers.agent_runtime import bridge_client
 from provengo.settings import Settings
 
@@ -73,8 +75,13 @@ async def onboard(settings: Settings, project_id: str, path: str,
         profile["scan"] = scan_out
         profile["usage"] = out.get("usage")
         await repo.save_onboarding(settings.database_url, project_id, profile, runtime)
-        log.info("project.onboarded", project_id=project_id, runtime=runtime)
-        return {"ok": True, "profile": profile}
+        # Seed the Virtue Tree from the detected faces + stack (one branch per face).
+        faces, roots = vt.faces_and_roots(profile)
+        tree = vt.init_from_faces(faces, roots)
+        await vt_repo.upsert_tree(settings.database_url, project_id, tree)
+        log.info("project.onboarded", project_id=project_id, runtime=runtime,
+                 faces=len(faces))
+        return {"ok": True, "profile": profile, "virtue_tree_seeded": len(faces)}
     except Exception as exc:  # noqa: BLE001
         await repo.set_status(settings.database_url, project_id, "error")
         log.error("project.onboard.failed", error=f"{type(exc).__name__}: {exc}")

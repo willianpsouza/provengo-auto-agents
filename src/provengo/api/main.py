@@ -13,12 +13,14 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+from provengo import virtue_tree as vt
 from provengo.engine.execution import run_single_agent
 from provengo.engine.orchestration import load_registry
 from provengo.observability import metrics
 from provengo.observability.logging import configure_logging, get_logger
 from provengo.persistence.repositories import executions as exe_repo
 from provengo.persistence.repositories import projects as proj_repo
+from provengo.persistence.repositories import virtue_tree as vt_repo
 from provengo.providers.gateway import build_default_gateway
 from provengo.settings import get_settings
 from provengo.workflows.engineering_council.run import run_council
@@ -70,6 +72,37 @@ async def _tag_project(execution_id: str | None, project_id: str | None) -> None
     if execution_id and project_id:
         await exe_repo.set_execution_project(get_settings().database_url,
                                              execution_id, project_id)
+
+
+def _run_ok(status: Any) -> bool | None:
+    """Map a run status to fruit (True) / rotten (False) / unknown (None)."""
+    if not status:
+        return None
+    s = str(status).lower()
+    if any(k in s for k in ("complet", "success", "passed", "done")) or s == "ok":
+        return True
+    if any(k in s for k in ("fail", "error", "reject", "abort")):
+        return False
+    return None
+
+
+async def _record_run(result: dict[str, Any], project_id: str | None,
+                      requirement: str, face: str = "GENERAL") -> None:
+    """Tag the execution with its project and record the run as a Virtue Tree step."""
+    exec_id = result.get("execution_id")
+    await _tag_project(exec_id, project_id)
+    if not project_id:
+        return
+    ok = _run_ok(result.get("status"))
+    if ok is None:
+        return  # don't fabricate a fruit/rotten from an unknown status
+    db = get_settings().database_url
+    tree = await vt_repo.get_tree(db, project_id)
+    if not tree:
+        return  # project not onboarded -> no tree seeded yet
+    vt.record_step(tree, face=face, ok=ok, decision=(requirement or "")[:120],
+                   origin=(exec_id or "")[:8])
+    await vt_repo.upsert_tree(db, project_id, tree)
 
 
 @app.get("/api/v1/health")
@@ -135,11 +168,11 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
     if workflow_id == "software-engineering-pipeline":
         from provengo.workflows.software_engineering.pipeline import run_software_pipeline
         result = await run_software_pipeline(s, body.requirement)
-        await _tag_project(result.get("execution_id"), body.project_id)
+        await _record_run(result, body.project_id, body.requirement, "BACKEND")
         return result
     if workflow_id == "engineering-council":
         _, result = await run_council(s, body.requirement, auto_approve=True)
-        await _tag_project(result.get("execution_id"), body.project_id)
+        await _record_run(result, body.project_id, body.requirement, "ARCHITECTURE")
         return result
     try:
         final = await run_single_agent(
@@ -149,7 +182,9 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"agent not found: {exc}") from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    await _tag_project(final.get("execution_id"), body.project_id)
+    await _record_run(
+        {"execution_id": final.get("execution_id"), "status": final.get("status")},
+        body.project_id, body.requirement, "BACKEND")
     return {
         "execution_id": final.get("execution_id"),
         "status": final.get("status"),
@@ -161,7 +196,7 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
 async def council(body: CouncilRequest) -> dict[str, Any]:
     s = get_settings()
     _, result = await run_council(s, body.requirement, auto_approve=body.auto_approve)
-    await _tag_project(result.get("execution_id"), body.project_id)
+    await _record_run(result, body.project_id, body.requirement, "ARCHITECTURE")
     return result
 
 
@@ -177,7 +212,7 @@ async def software_pipeline(body: PipelineRequest) -> dict[str, Any]:
 
     s = get_settings()
     result = await run_software_pipeline(s, body.requirement, workspace=body.workspace)
-    await _tag_project(result.get("execution_id"), body.project_id)
+    await _record_run(result, body.project_id, body.requirement, "BACKEND")
     return result
 
 
@@ -280,6 +315,49 @@ async def onboard_project(project_id: str, body: OnboardRequest) -> dict[str, An
     if proj is None:
         raise HTTPException(status_code=404, detail="project not found")
     return await projects_mod.onboard(s, project_id, proj["path"], runtime=body.runtime)
+
+
+@app.get("/api/v1/projects/{project_id}/virtue-tree")
+async def project_virtue_tree(project_id: str) -> dict[str, Any]:
+    """The project's Virtue Tree v2.1 (recomputed on read). 404 if not onboarded yet."""
+    s = get_settings()
+    tree = await vt_repo.get_tree(s.database_url, project_id)
+    if tree is None:
+        raise HTTPException(status_code=404,
+                            detail="no virtue tree — onboard the project first")
+    return vt.recompute(tree)
+
+
+@app.post("/api/v1/projects/{project_id}/virtue-tree/seed")
+async def seed_virtue_tree(project_id: str) -> dict[str, Any]:
+    """Seed/refresh a tree from the project's already-stored onboarding profile.
+
+    No bridge/subscription call — reuses persisted languages/frameworks/build_cmd.
+    """
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    profile = {
+        "languages": proj.get("languages") or [],
+        "frameworks": proj.get("frameworks") or [],
+        "build_cmd": proj.get("build_cmd"),
+        "summary": proj.get("summary") or "",
+    }
+    faces, roots = vt.faces_and_roots(profile)
+    tree = vt.init_from_faces(faces, roots)
+    await vt_repo.upsert_tree(s.database_url, project_id, tree)
+    return {"ok": True, "faces": faces, "roots": roots}
+
+
+@app.get("/api/v1/projects/{project_id}/virtue-tree/entry")
+async def project_entry_assessment(project_id: str, face: str = "BACKEND") -> dict[str, Any]:
+    """Princípio Zero: health-at-entry for a face (risk + recommended action)."""
+    s = get_settings()
+    tree = await vt_repo.get_tree(s.database_url, project_id)
+    if tree is None:
+        raise HTTPException(status_code=404, detail="no virtue tree — onboard first")
+    return vt.entry_assessment(vt.recompute(tree), face.upper())
 
 
 class EvalRequest(BaseModel):

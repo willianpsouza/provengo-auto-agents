@@ -1,6 +1,16 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import { API_BROWSER, type ProjectDetail } from "@/lib/api";
+import { API_BROWSER, type ProjectDetail, type VirtueTree } from "@/lib/api";
+
+function healthColor(h: number): string {
+  if (h >= 0.85) return "#3fb950";
+  if (h >= 0.70) return "#d29922";
+  if (h >= 0.50) return "#db8c3a";
+  return "#f85149";
+}
+const SEASON_ICON: Record<string, string> = {
+  spring: "🌱", summer: "☀️", autumn: "🍂", winter: "❄️",
+};
 
 const WORKFLOWS = [
   ["engineering-council", "Engineering Council (multi-provider review)"],
@@ -14,12 +24,22 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [req, setReq] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
+  const [tree, setTree] = useState<VirtueTree | null>(null);
 
   async function load() {
     const p = await fetch(`${API_BROWSER}/api/v1/projects/${id}`).then((r) => r.json());
     setProj(p);
   }
-  useEffect(() => { load(); }, [id]);
+  async function loadTree() {
+    const r = await fetch(`${API_BROWSER}/api/v1/projects/${id}/virtue-tree`);
+    setTree(r.ok ? await r.json() : null);
+  }
+  useEffect(() => { load(); loadTree(); }, [id]);
+
+  async function seedTree() {
+    await fetch(`${API_BROWSER}/api/v1/projects/${id}/virtue-tree/seed`, { method: "POST" });
+    loadTree();
+  }
 
   async function launch() {
     if (!req.trim()) return;
@@ -30,7 +50,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         body: JSON.stringify({ requirement: req, project_id: id, auto_approve: true }),
       }).then((x) => x.json());
       setMsg(`done → ${r.status || "ok"} (execution ${String(r.execution_id || "").slice(0, 8)})`);
-      setReq(""); load();
+      setReq(""); load(); loadTree();
     } catch (e) { setMsg(`error: ${e}`); }
     setBusy(false);
   }
@@ -67,6 +87,44 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         </>
       ) : (
         <div className="card muted">Not onboarded yet — run onboarding from the Projects list.</div>
+      )}
+
+      <h2>Virtue Tree <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— decision health (v2.1)</span></h2>
+      {tree ? (
+        <>
+          <div className="grid">
+            <div className="card"><div className="k">Phase</div><div className="v">{tree.growth.phase}</div></div>
+            <div className="card"><div className="k">Season</div><div className="v">
+              {SEASON_ICON[tree.growth.current_season] || ""} {tree.growth.current_season}</div></div>
+            <div className="card"><div className="k">Maturity</div><div className="v">{Math.round(tree.growth.maturity * 100)}%</div></div>
+            <div className="card"><div className="k">Steps</div><div className="v">{tree.growth.total_steps}
+              <span className="muted" style={{ fontSize: 12 }}> · cycle {tree.growth.cycle_length} · winter @ {tree.growth.next_winter_at}</span></div></div>
+          </div>
+          <div className="card" style={{ marginTop: 10 }}>
+            <div className="k" style={{ marginBottom: 8 }}>Branch health (faces)</div>
+            {tree.branches.items.map((b) => (
+              <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 7 }}>
+                <span className="mono" style={{ width: 130, fontSize: 12 }}>{b.face}</span>
+                <div style={{ flex: 1, background: "#161b22", borderRadius: 4, height: 14, overflow: "hidden" }}>
+                  <div style={{ width: `${Math.round(b.health * 100)}%`, background: healthColor(b.health), height: "100%" }} />
+                </div>
+                <span className="mono" style={{ width: 42, textAlign: "right", fontSize: 12 }}>{b.health.toFixed(2)}</span>
+                <span className="muted" style={{ width: 150, fontSize: 11 }}>{b.assessment}</span>
+              </div>
+            ))}
+          </div>
+          {tree.roots.items.length > 0 && (
+            <p className="muted" style={{ marginTop: 8, fontSize: 12 }}>
+              Roots: {tree.roots.items.map((r) => r.decision).join(" · ")}</p>
+          )}
+        </>
+      ) : (
+        <div className="card muted">
+          No Virtue Tree yet.{" "}
+          {proj.status === "onboarded"
+            ? <button className="btn btn-ghost" onClick={seedTree}>Seed from profile</button>
+            : "Onboard the project first."}
+        </div>
       )}
 
       <h2>Ask the platform about this project</h2>

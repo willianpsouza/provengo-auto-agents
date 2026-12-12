@@ -58,5 +58,21 @@ export type ProjectDetail = Project & {
 };
 export type Candidate = { name: string; markers: string[] };
 
+export type VirtueBranch = {
+  id: string; face: string; health: number; fruit_count: number;
+  rotten_count: number; assessment: string;
+};
+export type VirtueTree = {
+  version: string; generated_at: string;
+  growth: {
+    phase: string; total_steps: number; total_modules: number;
+    cycle_length: number; current_season: string; next_winter_at: number; maturity: number;
+  };
+  branches: { description: string; items: VirtueBranch[] };
+  roots: { description: string; items: { id: string; decision: string }[] };
+  healthy_fruits: { items: { id: string; decision: string; face: string }[] };
+  rotten_fruits: { items: { id: string; description: string; face: string }[] };
+};
+
 // Browser-reachable base for client-side actions (host-mapped port).
 export const API_BROWSER = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8100";
