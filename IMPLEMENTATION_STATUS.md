@@ -60,6 +60,9 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 - [x] LIVE end-to-end (2026-12-12, bridge up): all 3 providers healthy (llama/codex/anthropic);
       codex-engineer → real codex subscription answer (COMPLETED, usage captured); claude-architect
       → real claude subscription answer (COMPLETED); both persisted; dashboard Providers all green.
+- [x] MULTI-PROVIDER council (§15): engineering-council now seats llama + codex + anthropic,
+      independent + isolated, in parallel (codex 15.9s, claude 32.2s, llama 34.9s); consolidation on
+      local Llama (neutral, free); HITL → COMPLETED. Falls back to local-model diversity if no runtimes.
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.

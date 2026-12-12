@@ -31,7 +31,7 @@ async def run_council(
     settings: Settings, requirement: str, *, auto_approve: bool = True
 ) -> tuple[ExecutionState, dict[str, Any]]:
     gateway = build_default_gateway(settings)
-    participants = default_participants(settings)
+    participants = default_participants(gateway, settings)
     graph = build_engineering_council(participants, gateway, settings)
     init = new_execution_state(
         "engineering-council", requirement, sensitivity=DataSensitivity.INTERNAL

@@ -16,7 +16,7 @@ from langgraph.graph import END, START, StateGraph
 
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability.logging import bind_execution, get_logger
-from provengo.providers.base import ChatMessage, ChatRequest
+from provengo.providers.base import AgentTaskRequest, ChatMessage, ChatRequest
 from provengo.providers.gateway import ProviderGateway
 from provengo.settings import Settings
 
@@ -52,23 +52,33 @@ def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Se
                        workflow_id=state.get("workflow_id", ""),
                        agent_id=f"council:{p.label}", provider_id=p.provider_id)
         gateway.assert_external_allowed(p.provider_id)
-        provider = gateway.model_provider(p.provider_id)
         # ISOLATION: participant sees only the requirement, never peers' outputs (§15).
-        req = ChatRequest(
-            model=p.model,
-            messages=[ChatMessage(role="system", content=PARTICIPANT_PROMPT),
-                      ChatMessage(role="user", content=state.get("requirement", ""))],
-            temperature=0.2, timeout_seconds=600,
-        )
         start = time.perf_counter()
-        log.info("council.participant.start", label=p.label, model=p.model)
-        resp = await provider.chat(req)
-        log.info("council.participant.done", label=p.label, model=p.model,
+        log.info("council.participant.start", label=p.label,
+                 provider=p.provider_id, model=p.model)
+
+        if gateway.is_agent_runtime(p.provider_id):
+            runtime = gateway.agent_provider(p.provider_id)
+            prompt = f"{PARTICIPANT_PROMPT}\n\nRequirement:\n{state.get('requirement', '')}"
+            ares = await runtime.run_task(AgentTaskRequest(
+                prompt=prompt, model=p.model, timeout_seconds=600))
+            text, model_id, latency, usage = (
+                ares.text, ares.runtime, ares.latency_ms, ares.usage.model_dump())
+        else:
+            provider = gateway.model_provider(p.provider_id)
+            resp = await provider.chat(ChatRequest(
+                model=p.model or "",
+                messages=[ChatMessage(role="system", content=PARTICIPANT_PROMPT),
+                          ChatMessage(role="user", content=state.get("requirement", ""))],
+                temperature=0.2, timeout_seconds=600))
+            text, model_id, latency, usage = (
+                resp.text, resp.model, resp.latency_ms, resp.usage.model_dump())
+
+        log.info("council.participant.done", label=p.label, provider=p.provider_id,
                  latency_ms=round((time.perf_counter() - start) * 1000, 1))
         result = AgentResult(
-            agent_id=f"council:{p.label}", provider_id=resp.provider_id,
-            model_id=resp.model, output=resp.text, latency_ms=resp.latency_ms,
-            usage=resp.usage.model_dump(),
+            agent_id=f"council:{p.label}", provider_id=p.provider_id,
+            model_id=model_id, output=text, latency_ms=latency, usage=usage,
             structured={"role": "participant", "label": p.label},
             created_at=datetime.now(timezone.utc),
         )
@@ -141,13 +151,21 @@ def build_engineering_council(
     return graph
 
 
-def default_participants(settings: Settings) -> list[Participant]:
-    """Local-model diversity stands in for multi-provider until external keys added."""
-    return [
-        Participant("alpha", "llama", settings.llama_default_model),  # qwen2.5:14b
-        Participant("beta", "llama", "gemma4:latest"),
-        Participant("gamma", "llama", "qwen2.5vl:7b"),
+def default_participants(gateway: ProviderGateway, settings: Settings) -> list[Participant]:
+    """Real multi-provider council: local Llama + any registered agent runtimes
+    (codex, anthropic). Falls back to local-model diversity if no runtimes are up."""
+    registered = {p.id for p in gateway.list_providers()}
+    seats: list[Participant] = [
+        Participant("llama", "llama", settings.llama_default_model),
     ]
+    if "codex" in registered:
+        seats.append(Participant("codex", "codex", None))
+    if "anthropic" in registered:
+        seats.append(Participant("anthropic", "anthropic", None))
+    if len(seats) == 1:  # no external runtimes → local-model diversity
+        seats += [Participant("gemma", "llama", "gemma4:latest"),
+                  Participant("qwenvl", "llama", "qwen2.5vl:7b")]
+    return seats
 
 
 def council_result_json(final: ExecutionState) -> dict[str, Any]:
