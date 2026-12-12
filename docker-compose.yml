@@ -83,6 +83,21 @@ services:
     networks: [provengo]
     restart: unless-stopped
 
+  # Single front door (house standard — Caddy everywhere). Proxies API + dashboard.
+  # Host port 8300 (non-colliding); http only, local. Direct ports (8100/3100) still work.
+  caddy:
+    image: caddy:2-alpine
+    container_name: provengo-aa-caddy
+    ports:
+      - "127.0.0.1:${CADDY_PORT:-8300}:80"
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on: [api, dashboard]
+    networks: [provengo]
+    restart: unless-stopped
+
   # Optional — only with: docker compose --profile observability up -d
   prometheus:
     image: prom/prometheus:latest
@@ -98,6 +113,10 @@ services:
 volumes:
   pgdata:
     name: provengo-aa-pgdata
+  caddy_data:
+    name: provengo-aa-caddy-data
+  caddy_config:
+    name: provengo-aa-caddy-config
 
 networks:
   provengo:

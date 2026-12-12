@@ -1,0 +1,21 @@
+# ProvengoAutoAgents — single front door (local-first, http only).
+# One entry proxies the API and the dashboard; keeps the stack's house style (Caddy everywhere).
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	encode gzip
+
+	# Management API (§21): /api/v1/*, health, metrics, docs.
+	@api path /api/* /health /metrics /docs /openapi.json
+	handle @api {
+		reverse_proxy api:8100
+	}
+
+	# Everything else is the Next.js dashboard.
+	handle {
+		reverse_proxy dashboard:3100
+	}
+}
