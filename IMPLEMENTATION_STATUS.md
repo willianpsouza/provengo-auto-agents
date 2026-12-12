@@ -17,7 +17,7 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 | 3 Orchestration | ✅ MOSTLY | registry (12 agents) + single/sequential + parallel council + consolidation + HITL interrupt/resume + persistence validated; debate/dynamic-decomposition pending |
 | 4 Engineering execution | ✅ MOSTLY | tool registry (fs/git, permissioned/audited) + sandbox runner + workspace/worktree + artifact store (sha256) validated; Go toolchain in sandbox + MCP pending |
 | 5 API & dashboard | ✅ MOSTLY | FastAPI (health/ready/providers/models/agents/executions/execute/council); Next.js dark dashboard live (Overview/Providers/Agents/Executions) on real backend; graph viz + monitor detail pending |
-| 6 Reliability & observability | 🟡 PARTIAL | JSON logging + redaction + benchmark harness done; metrics/tracing/recovery tests pending |
+| 6 Reliability & observability | ✅ MOSTLY | JSON logging + redaction + benchmark; Prometheus metrics (/api/v1/metrics) instrumenting executions/agents/providers/tokens + optional Prometheus profile; idempotency + finish + restart-recovery tests; OTel + cancellation tests pending |
 | 7 Evaluation lab | ⬜ TODO | schema table exists |
 | 8 Demos & final validation | 🟡 PARTIAL | Demo 1 architect slice runnable; full pipeline + Demo 2 pending |
 

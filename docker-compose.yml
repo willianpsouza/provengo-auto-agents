@@ -64,6 +64,18 @@ services:
     networks: [provengo]
     restart: unless-stopped
 
+  # Optional — only with: docker compose --profile observability up -d
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: provengo-aa-prometheus
+    profiles: ["observability"]
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9190:9090"
+    depends_on: [api]
+    networks: [provengo]
+
 volumes:
   pgdata:
     name: provengo-aa-pgdata

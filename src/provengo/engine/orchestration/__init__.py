@@ -9,6 +9,7 @@ from langgraph.graph import END, START, StateGraph
 
 from provengo.engine.registry import AgentDefinition, AgentRegistry
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
+from provengo.observability import metrics
 from provengo.observability.logging import bind_execution, get_logger
 from provengo.providers.base import AgentTaskRequest, ChatMessage, ChatRequest
 from provengo.providers.gateway import ProviderGateway
@@ -40,9 +41,15 @@ def make_agent_node(
             ares = await runtime.run_task(AgentTaskRequest(
                 prompt=prompt, model=agent.model.model,
                 timeout_seconds=float(agent.execution.timeout_seconds)))
+            elapsed = time.perf_counter() - started
             log.info("agent.done", runtime=agent.model.provider,
-                     latency_ms=round((time.perf_counter() - started) * 1000, 1),
-                     status="COMPLETED")
+                     latency_ms=round(elapsed * 1000, 1), status="COMPLETED")
+            metrics.agent_duration.labels(agent.id, agent.model.provider).observe(elapsed)
+            metrics.provider_latency.labels(agent.model.provider).observe(elapsed)
+            metrics.provider_requests.labels(agent.model.provider, "ok").inc()
+            if ares.usage.total_tokens:
+                metrics.tokens_total.labels(agent.model.provider, "total").inc(
+                    ares.usage.total_tokens)
             result = AgentResult(
                 agent_id=agent.id, agent_version=agent.version,
                 provider_id=ares.provider_id, model_id=ares.runtime,
@@ -65,9 +72,15 @@ def make_agent_node(
         )
         log.info("agent.start", model=model_id)
         resp = await provider.chat(req)
+        elapsed = time.perf_counter() - started
         log.info("agent.done", model=model_id,
-                 latency_ms=round((time.perf_counter() - started) * 1000, 1),
-                 status="COMPLETED")
+                 latency_ms=round(elapsed * 1000, 1), status="COMPLETED")
+        metrics.agent_duration.labels(agent.id, agent.model.provider).observe(elapsed)
+        metrics.provider_latency.labels(agent.model.provider).observe(elapsed)
+        metrics.provider_requests.labels(agent.model.provider, "ok").inc()
+        if resp.usage.total_tokens:
+            metrics.tokens_total.labels(agent.model.provider, "total").inc(
+                resp.usage.total_tokens)
         result = AgentResult(
             agent_id=agent.id,
             agent_version=agent.version,

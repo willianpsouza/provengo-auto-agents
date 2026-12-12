@@ -5,9 +5,11 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
+
+from provengo.observability import metrics
 
 from provengo.engine.execution import run_single_agent
 from provengo.engine.orchestration import load_registry
@@ -51,6 +53,12 @@ class CouncilRequest(BaseModel):
 @app.get("/api/v1/health")
 async def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/v1/metrics")
+async def prometheus_metrics() -> Response:
+    body, content_type = metrics.render()
+    return Response(content=body, media_type=content_type)
 
 
 @app.get("/api/v1/ready")

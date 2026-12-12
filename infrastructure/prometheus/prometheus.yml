@@ -1,0 +1,10 @@
+# Optional local Prometheus scrape config (§23). External telemetry stays off by default;
+# this runs only under the "observability" compose profile.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: provengo-api
+    metrics_path: /api/v1/metrics
+    static_configs:
+      - targets: ["api:8100"]

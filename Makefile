@@ -64,6 +64,10 @@ format: ## Ruff format
 benchmark: ## Benchmark local inference
 	@$(COMPOSE) run --rm api python -m provengo.tools.benchmark.local_inference
 
+observability: ## Start optional local Prometheus (127.0.0.1:9190)
+	@$(COMPOSE) --profile observability up -d prometheus
+	@echo "Prometheus: http://127.0.0.1:9190  (scrapes api /api/v1/metrics)"
+
 demo: ## Run software-engineering-pipeline demo
 	@$(COMPOSE) run --rm api python -m provengo.workflows.software_engineering.run
 
