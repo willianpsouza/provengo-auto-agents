@@ -86,6 +86,18 @@ agent-bridge: ## Start host agent-bridge (codex/claude subscription CLIs). Runs 
 	  echo "projects root: $$AGENT_BRIDGE_PROJECTS" && \
 	  python3 scripts/agent_bridge.py
 
+bridge-build: ## Build the Go bridge supervisor (bin/bridge-supervisor)
+	@mkdir -p bin && go build -o bin/bridge-supervisor scripts/bridge_supervisor.go && \
+	  echo "built bin/bridge-supervisor"
+
+bridge-dev: bridge-build ## Run the agent-bridge under a supervisor (auto-reload on change, respawn on crash). HOST.
+	@test -f .env || (echo "run: cp .env.example .env"; exit 1)
+	@export $$(grep -E '^(AGENT_BRIDGE_TOKEN|AGENT_BRIDGE_PORT|AGENT_BRIDGE_PROJECTS|CODEX_CLI_PATH|CLAUDE_CLI_PATH)=' .env | xargs) && \
+	  export AGENT_BRIDGE_WORKSPACES=$$(pwd)/workspaces && \
+	  export AGENT_BRIDGE_PROJECTS=$${AGENT_BRIDGE_PROJECTS:-$$HOME/Programas} && \
+	  test -n "$$AGENT_BRIDGE_TOKEN" || (echo "set AGENT_BRIDGE_TOKEN in .env first"; exit 1) && \
+	  ./bin/bridge-supervisor --watch scripts/agent_bridge.py -- python3 scripts/agent_bridge.py
+
 providers: ## List provider health
 	@$(COMPOSE) run --rm api provengo providers
 

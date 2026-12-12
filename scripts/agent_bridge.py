@@ -276,8 +276,15 @@ def main() -> None:
     if not TOKEN:
         raise SystemExit("set AGENT_BRIDGE_TOKEN before starting the bridge")
     print(f"agent-bridge on :{PORT}  codex={'yes' if CODEX else 'no'} "
-          f"claude={'yes' if CLAUDE else 'no'}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+          f"claude={'yes' if CLAUDE else 'no'}  projects={PROJECTS_ROOT}", flush=True)
+    server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
+    server.daemon_threads = True
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("agent-bridge: stopping", flush=True)
+    finally:
+        server.server_close()
 
 
 if __name__ == "__main__":

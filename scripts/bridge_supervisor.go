@@ -1,0 +1,143 @@
+// Command bridge_supervisor keeps the agent-bridge alive and reloads it on change.
+//
+// It is a tiny host-side supervisor (stdlib only, like the bridge itself):
+//   - starts the child command (default: python3 scripts/agent_bridge.py),
+//     inheriting env, stdio and the subscription-CLI auth that lives on the host;
+//   - watches one or more files (default: scripts/agent_bridge.py) and reloads the
+//     child when any of them changes (edit the bridge -> it restarts itself);
+//   - if the child exits on its own (crash), it respawns it after a short backoff.
+//
+// Usage:
+//
+//	go run scripts/bridge_supervisor.go [--watch PATH]... [--interval 1s] [-- CMD ARGS...]
+//
+// Signals: SIGINT/SIGTERM stop the supervisor and terminate the child cleanly.
+package main
+
+import (
+	"log"
+	"os"
+	"os/exec"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+type exitError struct{ s string }
+
+func (e *exitError) Error() string { return e.s }
+
+func mtimes(paths []string) map[string]time.Time {
+	out := make(map[string]time.Time, len(paths))
+	for _, p := range paths {
+		if fi, err := os.Stat(p); err == nil {
+			out[p] = fi.ModTime()
+		}
+	}
+	return out
+}
+
+func changed(a, b map[string]time.Time) bool {
+	if len(a) != len(b) {
+		return true
+	}
+	for k, v := range b {
+		if av, ok := a[k]; !ok || !av.Equal(v) {
+			return true
+		}
+	}
+	return false
+}
+
+func start(cmd []string) *os.Process {
+	c := exec.Command(cmd[0], cmd[1:]...)
+	c.Stdout, c.Stderr, c.Stdin = os.Stdout, os.Stderr, os.Stdin
+	c.Env = os.Environ()
+	if err := c.Start(); err != nil {
+		log.Fatalf("supervisor: cannot start child: %v", err)
+	}
+	log.Printf("supervisor: bridge up (pid %d)", c.Process.Pid)
+	return c.Process
+}
+
+// terminate asks the child to stop, escalating to SIGKILL after a grace period.
+// Reaping happens via the caller's existing Wait goroutine.
+func terminate(p *os.Process) {
+	_ = p.Signal(syscall.SIGTERM)
+	go func() {
+		time.Sleep(5 * time.Second)
+		_ = p.Signal(syscall.SIGKILL)
+	}()
+}
+
+func main() {
+	log.SetFlags(log.Ltime)
+	args := os.Args[1:]
+	var watch, cmd []string
+	interval := time.Second
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--watch" && i+1 < len(args):
+			watch = append(watch, args[i+1])
+			i++
+		case args[i] == "--interval" && i+1 < len(args):
+			if d, err := time.ParseDuration(args[i+1]); err == nil {
+				interval = d
+			}
+			i++
+		case args[i] == "--":
+			cmd = append(cmd, args[i+1:]...)
+			i = len(args)
+		}
+	}
+	if len(cmd) == 0 {
+		cmd = []string{"python3", "scripts/agent_bridge.py"}
+	}
+	if len(watch) == 0 {
+		watch = []string{"scripts/agent_bridge.py"}
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
+	log.Printf("supervisor: watching %v (every %s); cmd: %v", watch, interval, cmd)
+
+	for {
+		proc := start(cmd)
+		base := mtimes(watch)
+		done := make(chan error, 1)
+		go func() {
+			st, err := proc.Wait()
+			if err == nil && st != nil && !st.Success() {
+				err = &exitError{st.String()}
+			}
+			done <- err
+		}()
+		tick := time.NewTicker(interval)
+
+	inner:
+		for {
+			select {
+			case <-stop:
+				log.Println("supervisor: signal received, stopping")
+				tick.Stop()
+				terminate(proc)
+				<-done
+				return
+			case err := <-done:
+				tick.Stop()
+				log.Printf("supervisor: bridge exited (%v); restarting in 2s", err)
+				time.Sleep(2 * time.Second)
+				break inner
+			case <-tick.C:
+				if changed(base, mtimes(watch)) {
+					log.Println("supervisor: change detected, reloading bridge")
+					tick.Stop()
+					terminate(proc)
+					<-done
+					time.Sleep(300 * time.Millisecond) // let the port free
+					break inner
+				}
+			}
+		}
+	}
+}

@@ -1,3 +1,6 @@
+# Build output
+bin/
+
 # Python
 __pycache__/
 *.py[cod]
