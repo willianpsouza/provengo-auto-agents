@@ -59,8 +59,22 @@ export type ProjectRuntime = {
   docker_available: boolean; readme: string;
   services: { name: string; state: string; status: string | null; image: string | null }[];
 };
+export type GitFact = {
+  is_repo: boolean; remote: string; host: string; slug: string;
+  branch: string; last_commit: string; private: boolean | null; visibility: string;
+};
+export type ProjectFacts = {
+  tech?: { technologies: string[] };
+  runtime?: { running: boolean; docker_available: boolean;
+    services: { name: string; state: string; status: string | null; image: string | null }[] };
+  libs?: { libraries: string[] };
+  docker?: { dockerfile: boolean; images: string[] };
+  readme?: { description: string };
+  git?: { git: GitFact };
+};
 export type ProjectDetail = Project & {
   profile: Record<string, unknown>;
+  facts?: ProjectFacts;
   runs: { execution_id: string; workflow_id: string; status: string; requirement: string; created_at: string }[];
 };
 export type Candidate = { name: string; markers: string[] };

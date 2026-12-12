@@ -67,6 +67,17 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   if (!proj) return <p className="muted">loading…</p>;
   const help = (proj.profile?.how_paa_can_help as string[]) || [];
 
+  // Investigator facts (background, Postgres) are primary; the live bridge call is a fallback.
+  const f = proj.facts || {};
+  const techs = f.tech?.technologies ?? rt?.technologies ?? [];
+  const running = f.runtime?.running ?? rt?.running ?? null;
+  const services = f.runtime?.services ?? rt?.services ?? [];
+  const dockerAvail = f.runtime?.docker_available ?? rt?.docker_available ?? false;
+  const readme = f.readme?.description || rt?.readme || "";
+  const git = f.git?.git;
+  const libs = f.libs?.libraries ?? [];
+  const haveStack = Boolean(techs.length || services.length || git || libs.length || readme);
+
   return (
     <>
       <h1><a href="/projects">Projects</a> / {proj.name}</h1>
@@ -75,9 +86,9 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           <span className={`badge ${proj.status === "onboarded" ? "b-ok" : "b-run"}`}>{proj.status}</span></div></div>
         <div className="card"><div className="k">Path</div><div className="mono" style={{ marginTop: 8, fontSize: 13, wordBreak: "break-all" }}>{proj.path}</div></div>
         <div className="card"><div className="k">Runtime</div><div style={{ marginTop: 6 }}>
-          {rt
-            ? <span className={`badge ${rt.running ? "b-ok" : "b-warn"}`}>{rt.running ? "running" : "stopped"}</span>
-            : <span className="muted" style={{ fontSize: 13 }}>{rtErr ? "bridge offline" : "checking…"}</span>}
+          {running !== null
+            ? <span className={`badge ${running ? "b-ok" : "b-warn"}`}>{running ? "running" : "stopped"}</span>
+            : <span className="muted" style={{ fontSize: 13 }}>{rtErr ? "unknown" : "checking…"}</span>}
         </div></div>
         <div className="card"><div className="k">Decision health</div><div style={{ marginTop: 6 }}>
           <span className={`badge ${proj.has_virtue_tree ? "b-ok" : "b-run"}`}>
@@ -85,15 +96,13 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         <div className="card"><div className="k">Onboarded by</div><div className="v">{proj.onboarded_by || "—"}</div></div>
       </div>
 
-      <h2>Runtime &amp; Stack <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— live, read-only via host bridge</span></h2>
-      {rt ? (
+      <h2>Runtime &amp; Stack <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— investigated in background, read-only</span></h2>
+      {haveStack ? (
         <div className="card">
-          <div style={{ marginBottom: rt.technologies.length ? 12 : 0 }}>
-            <TechChips techs={rt.technologies} />
-          </div>
-          {rt.services.length > 0 ? (
+          {techs.length > 0 && <div style={{ marginBottom: 12 }}><TechChips techs={techs} /></div>}
+          {services.length > 0 ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {rt.services.map((s) => {
+              {services.map((s) => {
                 const on = s.state === "running";
                 return (
                   <div key={s.name} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
@@ -107,14 +116,48 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
             </div>
           ) : (
             <p className="muted" style={{ margin: 0 }}>
-              {rt.docker_available ? "No compose services up for this project." : "Docker not available on host."}</p>
+              {dockerAvail ? "No compose services up for this project." : "No running services detected."}</p>
           )}
-          {rt.readme && !proj.summary && (
-            <p className="muted" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>{rt.readme}</p>
+          {readme && !proj.summary && (
+            <p className="muted" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>{readme}</p>
           )}
         </div>
       ) : (
-        <div className="card muted">{rtErr ? "Host bridge unavailable — start it with make bridge-dev." : "Inspecting…"}</div>
+        <div className="card muted">
+          {rtErr ? "Not investigated yet — start the framework with make investigator-dev." : "Investigating…"}
+        </div>
+      )}
+
+      {git && (
+        <div className="grid" style={{ marginTop: 10, gridTemplateColumns: "2fr 1fr" }}>
+          <div className="card">
+            <div className="k" style={{ marginBottom: 8 }}>Repository</div>
+            {git.is_repo ? (
+              <>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  {git.private === true && <span className="badge b-bad">🔒 private</span>}
+                  {git.private === false && <span className="badge b-ok">public</span>}
+                  {git.private === null && <span className="badge b-run">no remote</span>}
+                  {git.branch && <span className="mono" style={{ fontSize: 12 }}>⎇ {git.branch}</span>}
+                  {git.slug && git.host?.includes("github") && (
+                    <a className="mono" style={{ fontSize: 12 }} target="_blank" rel="noopener noreferrer"
+                      href={`https://github.com/${git.slug}`}>{git.slug}</a>
+                  )}
+                  {git.slug && !git.host?.includes("github") && <span className="mono" style={{ fontSize: 12 }}>{git.slug}</span>}
+                </div>
+                {git.last_commit && <p className="muted mono" style={{ fontSize: 12, marginTop: 10, marginBottom: 0 }}>{git.last_commit}</p>}
+              </>
+            ) : <p className="muted" style={{ margin: 0 }}>Not a git repository.</p>}
+          </div>
+          <div className="card">
+            <div className="k" style={{ marginBottom: 8 }}>Libraries <span className="muted">({libs.length})</span></div>
+            {libs.length > 0
+              ? <div className="muted mono" style={{ fontSize: 11.5, lineHeight: 1.7, maxHeight: 120, overflowY: "auto" }}>
+                  {libs.slice(0, 20).map((l) => <div key={l}>{l}</div>)}
+                </div>
+              : <p className="muted" style={{ margin: 0 }}>—</p>}
+          </div>
+        </div>
       )}
 
       {proj.status === "onboarded" ? (
