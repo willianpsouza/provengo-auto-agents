@@ -201,6 +201,24 @@ async def council(body: CouncilRequest) -> dict[str, Any]:
     return result
 
 
+class DebateRequest(BaseModel):
+    requirement: str
+    rounds: int = 2
+    auto_approve: bool = True
+    project_id: str | None = None
+
+
+@app.post("/api/v1/workflows/debate/execute")
+async def debate(body: DebateRequest) -> dict[str, Any]:
+    from provengo.workflows.debate.run import run_debate
+    s = get_settings()
+    rounds = max(1, min(4, body.rounds))  # bound rounds to keep latency/cost predictable
+    _, result = await run_debate(s, body.requirement, rounds=rounds,
+                                 auto_approve=body.auto_approve)
+    await _record_run(result, body.project_id, body.requirement, "ARCHITECTURE")
+    return result
+
+
 class PipelineRequest(BaseModel):
     requirement: str
     workspace: str = "task-api"
