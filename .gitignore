@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# uv
+# keep uv.lock tracked; ignore cache
+.uv/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Runtime data / generated — kept out of VCS (§27)
+workspaces/*
+!workspaces/.gitkeep
+artifacts/*
+!artifacts/.gitkeep
+data/
+pgdata/
+logs/
+*.log
+
+# Node / frontend
+node_modules/
+.next/
+out/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

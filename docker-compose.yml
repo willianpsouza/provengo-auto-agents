@@ -1,0 +1,57 @@
+# ProvengoAutoAgents local stack. Dedicated network/volumes; non-colliding ports.
+# Ollama runs NATIVE on host (Apple Silicon accel) → reached via host.docker.internal.
+
+name: provengo-autoagents
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: provengo-aa-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-provengo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-provengo_local_dev}
+      POSTGRES_DB: ${POSTGRES_DB:-provengo}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5442}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-provengo} -d ${POSTGRES_DB:-provengo}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [provengo]
+
+  api:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile
+    container_name: provengo-aa-api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-provengo}:${POSTGRES_PASSWORD:-provengo_local_dev}@postgres:5432/${POSTGRES_DB:-provengo}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    ports:
+      - "127.0.0.1:${API_PORT:-8100}:8100"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./agents:/app/agents:ro
+      - ./config:/app/config:ro
+      - ./workspaces:/app/workspaces
+      - ./artifacts:/app/artifacts
+    networks: [provengo]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+    name: provengo-aa-pgdata
+
+networks:
+  provengo:
+    name: provengo-aa-net

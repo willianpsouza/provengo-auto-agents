@@ -1,0 +1,84 @@
+# ProvengoAutoAgents operational commands (§28). No root required.
+COMPOSE := docker compose
+APP := provengo-aa-api
+
+.DEFAULT_GOAL := help
+.PHONY: help doctor setup up down restart status dev logs test test-unit \
+        test-integration test-e2e lint format benchmark demo council \
+        providers agents backup restore migrate shell
+
+help: ## List targets
+	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
+	  awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n", $$1, $$2}'
+
+doctor: ## Validate environment, deps, docker, db, model, ports, config
+	@bash scripts/doctor.sh
+
+setup: ## First-time setup (.env, build images)
+	@test -f .env || cp .env.example .env
+	@$(COMPOSE) build
+
+up: ## Start infra + api
+	@$(COMPOSE) up -d
+	@$(MAKE) --no-print-directory status
+
+down: ## Stop stack (keep volumes)
+	@$(COMPOSE) down
+
+restart: ## Restart stack
+	@$(COMPOSE) restart
+
+status: ## Show service status
+	@$(COMPOSE) ps
+
+dev: ## Run API with live reload (source mounted)
+	@$(COMPOSE) up
+
+logs: ## Tail api logs
+	@$(COMPOSE) logs -f api
+
+migrate: ## Apply database migrations
+	@$(COMPOSE) exec api python -m provengo.persistence.migrate
+
+shell: ## Shell into api container
+	@$(COMPOSE) exec api bash
+
+test: ## Run all tests
+	@$(COMPOSE) run --rm api pytest
+
+test-unit: ## Unit tests
+	@$(COMPOSE) run --rm api pytest tests/unit
+
+test-integration: ## Integration tests
+	@$(COMPOSE) run --rm api pytest tests/integration
+
+test-e2e: ## End-to-end tests
+	@$(COMPOSE) run --rm api pytest tests/e2e
+
+lint: ## Ruff + mypy
+	@$(COMPOSE) run --rm api sh -c "ruff check . && mypy"
+
+format: ## Ruff format
+	@$(COMPOSE) run --rm api ruff format .
+
+benchmark: ## Benchmark local inference
+	@$(COMPOSE) run --rm api python -m provengo.tools.benchmark.local_inference
+
+demo: ## Run software-engineering-pipeline demo
+	@$(COMPOSE) run --rm api python -m provengo.workflows.software_engineering.run
+
+council: ## Run engineering-council workflow
+	@$(COMPOSE) run --rm api python -m provengo.workflows.engineering_council.run
+
+providers: ## List provider health
+	@$(COMPOSE) run --rm api provengo providers
+
+agents: ## List registered agents
+	@$(COMPOSE) run --rm api provengo agents
+
+backup: ## Dump postgres
+	@mkdir -p backups && $(COMPOSE) exec -T postgres pg_dump -U $${POSTGRES_USER:-provengo} $${POSTGRES_DB:-provengo} > backups/provengo_$$(date +%Y%m%d_%H%M%S).sql
+
+restore: ## Restore from BACKUP=path
+	@test -n "$(BACKUP)" || (echo "set BACKUP=path"; exit 1)
+	@$(COMPOSE) exec -T postgres psql -U $${POSTGRES_USER:-provengo} $${POSTGRES_DB:-provengo} < $(BACKUP)

@@ -1,0 +1,109 @@
+"""FastAPI management API (§21). Localhost-bound, anti-DNS-rebind, structured errors."""
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from pydantic import BaseModel
+
+from provengo.engine.execution import run_single_agent
+from provengo.engine.orchestration import load_registry
+from provengo.observability.logging import configure_logging, get_logger
+from provengo.providers.gateway import build_default_gateway
+from provengo.settings import get_settings
+
+log = get_logger("api")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    s = get_settings()
+    configure_logging(s.log_level, s.log_json)
+    log.info("api.startup", env=s.env, port=s.api_port)
+    yield
+    log.info("api.shutdown")
+
+
+app = FastAPI(
+    title="ProvengoAutoAgents",
+    version="0.1.0",
+    description="Local Multi-Provider AI Agent Orchestration Platform",
+    lifespan=lifespan,
+)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_settings().allowed_hosts + ["*.localhost"])
+
+
+class ExecuteRequest(BaseModel):
+    agent_id: str = "architect"
+    requirement: str
+
+
+@app.get("/api/v1/health")
+async def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/v1/ready")
+async def ready() -> dict[str, Any]:
+    s = get_settings()
+    gw = build_default_gateway(s)
+    statuses = await gw.health_all()
+    ready_ok = any(st.healthy for st in statuses.values())
+    return {"ready": ready_ok, "providers": {k: v.model_dump() for k, v in statuses.items()}}
+
+
+@app.get("/api/v1/providers")
+async def providers() -> list[dict[str, Any]]:
+    s = get_settings()
+    gw = build_default_gateway(s)
+    health = await gw.health_all()
+    return [
+        {
+            "id": p.id,
+            "kind": p.kind.value,
+            "billing_mode": p.billing_mode.value,
+            "health": health[p.id].model_dump(),
+        }
+        for p in gw.list_providers()
+    ]
+
+
+@app.get("/api/v1/models")
+async def models() -> list[dict[str, Any]]:
+    s = get_settings()
+    gw = build_default_gateway(s)
+    out: list[dict[str, Any]] = []
+    for p in gw.list_providers():
+        try:
+            for m in await p.list_models():
+                out.append({"provider": p.id, **m.model_dump()})
+        except Exception as exc:  # noqa: BLE001
+            log.warning("models.list_failed", provider=p.id, error=str(exc))
+    return out
+
+
+@app.get("/api/v1/agents")
+async def agents() -> list[dict[str, Any]]:
+    reg = load_registry(get_settings())
+    return [a.model_dump(exclude={"system_prompt"}) for a in reg.list()]
+
+
+@app.post("/api/v1/workflows/{workflow_id}/execute")
+async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
+    s = get_settings()
+    try:
+        final = await run_single_agent(
+            s, body.agent_id, body.requirement, workflow_id=workflow_id
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=f"agent not found: {exc}") from exc
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return {
+        "execution_id": final.get("execution_id"),
+        "status": final.get("status"),
+        "results": [r.model_dump() for r in final.get("agent_results", [])],
+    }

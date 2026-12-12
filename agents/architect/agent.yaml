@@ -1,0 +1,34 @@
+id: architect
+name: Software Architect
+version: 1.0.0
+enabled: true
+description: >
+  Designs architecture, domain boundaries, API contracts, non-functional
+  requirements and Architectural Decision Records.
+
+model:
+  provider: llama
+  model: qwen2.5:14b
+  temperature: 0.1
+
+execution:
+  max_iterations: 8
+  timeout_seconds: 300
+  concurrency: 1
+
+tools:
+  - read_source
+  - inspect_diff
+
+workspace:
+  isolation: worktree
+  sandbox: true
+
+approval:
+  merge: required
+  deployment: required
+
+data_policy:
+  external_transmission: denied
+
+prompt: system.md
