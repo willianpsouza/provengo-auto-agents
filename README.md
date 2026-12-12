@@ -302,6 +302,15 @@ docs/             FINAL_REPORT and guides
 
 ---
 
+## License
+
+[Apache License 2.0](LICENSE) © 2026 Willian De Souza. Permissive: use, modify and
+redistribute freely, including commercially, provided you keep the copyright/license notice
+and state significant changes; includes an express patent grant. No notification of use is
+required (no standard license imposes that), but a note or a star is always welcome.
+
+---
+
 ## Documentation
 
 [`ARCHITECTURE.md`](ARCHITECTURE.md) (ADRs) · [`PROVIDERS.md`](PROVIDERS.md) ·
