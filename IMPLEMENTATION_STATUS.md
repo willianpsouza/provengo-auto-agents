@@ -15,7 +15,7 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 | 1 Core foundation | ✅ DONE | built, up, migrated, real inference + checkpoint + restart recovery validated |
 | 2 Multi-provider | ✅ MOSTLY | gateway + base + Llama; AgentProvider contract + codex + anthropic (claude) subscription runtimes via host agent-bridge, registered + node-dispatchable; OpenAI/Anthropic API model adapters deferred (no keys) |
 | 3 Orchestration | ✅ DONE | registry (12 agents) + single/sequential + parallel council + consolidation + HITL interrupt/resume + persistence; R-round adversarial **debate** (barrier rounds + rebuttal + arbiter + HITL); **dynamic-decomposition** (runtime planner → parallel workers → aggregator). All validated live local + persisted |
-| 4 Engineering execution | ✅ MOSTLY | tool registry (fs/git, permissioned/audited) + sandbox runner + workspace/worktree + artifact store (sha256) validated; Go toolchain in sandbox + MCP pending |
+| 4 Engineering execution | ✅ MOSTLY | tool registry (fs/git, permissioned/audited) + sandbox runner + workspace/worktree + artifact store (sha256) validated; **Go container sandbox** done (ephemeral golang, no-net/read-only/non-root/capped, offline host modcache; Demo 1 build+test green in-container); MCP pending (deferred by user) |
 | 5 API & dashboard | ✅ MOSTLY | FastAPI (health/ready/providers/models/agents/executions/execute/council); Next.js dark dashboard live (Overview/Providers/Agents/Executions) on real backend; graph viz + monitor detail pending |
 | 6 Reliability & observability | ✅ MOSTLY | JSON logging + redaction + benchmark; Prometheus metrics (/api/v1/metrics) instrumenting executions/agents/providers/tokens + optional Prometheus profile; idempotency + finish + restart-recovery tests; OTel + cancellation tests pending |
 | 7 Evaluation lab | ✅ DONE | equal task → multi-provider → deterministic grading (go vet+test / JSON schema) → persisted metrics → evidence-based routing recommendation; API + dashboard Evaluation Lab |
@@ -71,9 +71,10 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
-- Sandbox lacks Go toolchain (app image is python-slim) → Demo 1 Go compile/test needs a Go sandbox image or host executor.
-- Sandbox is non-root + cwd-confined but has network; hard isolation needs host Docker executor (no DinD by design).
-- MCP adapters not yet implemented.
+- Go build/test now runs in an ephemeral hardened golang container orchestrated by the host bridge
+  (no-net default, read-only rootfs, non-root, mem/cpu/pids capped, offline host modcache mounted
+  ro). SANDBOX_MODE=auto|host|container. No DinD in the app, by design.
+- MCP adapters not yet implemented (deferred by user; Phase 4 to resume — see phase4-backlog).
 
 ## Blockers / pending authorizations
 - External provider keys (OpenAI/Anthropic/Google) — enables Phase 2 real validation + Demo 2.

@@ -39,6 +39,10 @@ PROJECTS_ROOT = os.path.abspath(
     os.environ.get("AGENT_BRIDGE_PROJECTS", os.path.expanduser("~/Programas")))
 # Build/test tools allowed through /sandbox (no arbitrary host exec).
 _SANDBOX_BINARIES = {"go", "gofmt"}
+# Go container sandbox: run build/test in an ephemeral hardened container (no DinD in the app —
+# the host bridge, which already has docker, orchestrates it). auto = container if docker present.
+SANDBOX_GO_IMAGE = os.environ.get("SANDBOX_GO_IMAGE", "golang:1.26-alpine")
+SANDBOX_MODE = os.environ.get("SANDBOX_MODE", "auto")  # auto | host | container
 # Marker files that identify a project's language/build/test (scan, no LLM).
 _MARKERS = ("go.mod", "package.json", "pyproject.toml", "requirements.txt", "Cargo.toml",
             "pom.xml", "build.gradle", "Makefile", "Dockerfile", "docker-compose.yml",
@@ -310,20 +314,73 @@ def _run_claude(prompt: str, model: str | None, timeout: int,
             "exit_code": proc.returncode}
 
 
-def _run_sandbox(argv: list, workspace: str, timeout: int) -> dict:
+def _go_modcache() -> str:
+    """Host GOMODCACHE, mounted read-only so offline container builds resolve deps."""
+    if not GO:
+        return ""
+    try:
+        out = subprocess.run([GO, "env", "GOMODCACHE"], capture_output=True, text=True,
+                             timeout=10).stdout.strip()
+        return out if out and os.path.isdir(out) else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _run_sandbox_container(argv: list, cwd: str, timeout: int, network: bool) -> dict | None:
+    """Run a Go toolchain command in an ephemeral, hardened container. None -> host fallback.
+
+    Hardening: no network by default, read-only rootfs (writes only to the mounted workspace
+    and a tmpfs /tmp), non-root (host uid), capped memory/cpus/pids, no privilege escalation.
+    """
+    uid, gid = os.getuid(), os.getgid()
+    cmd = [DOCKER, "run", "--rm",
+           "--network", ("bridge" if network else "none"),
+           "--memory", "1g", "--cpus", "2", "--pids-limit", "256",
+           "--security-opt", "no-new-privileges",
+           "--read-only", "--tmpfs", "/tmp:exec",
+           "--user", f"{uid}:{gid}",
+           "-v", f"{cwd}:/ws", "-w", "/ws",
+           "-e", "HOME=/ws", "-e", "GOFLAGS=-mod=mod",
+           "-e", "GOCACHE=/ws/.gocache", "-e", "GOPATH=/ws/.gopath"]
+    modcache = _go_modcache()
+    if modcache and not network:
+        cmd += ["-v", f"{modcache}:/go/pkg/mod:ro", "-e", "GOMODCACHE=/go/pkg/mod"]
+    cmd += [SANDBOX_GO_IMAGE, *argv]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return None  # docker not actually runnable -> caller falls back to host
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": "timeout", "exit_code": -1, "stdout": "",
+                "stderr": "", "mode": "container", "image": SANDBOX_GO_IMAGE}
+    return {"ok": proc.returncode == 0, "exit_code": proc.returncode,
+            "stdout": proc.stdout[-16000:], "stderr": proc.stderr[-16000:],
+            "mode": "container", "image": SANDBOX_GO_IMAGE, "network": network}
+
+
+def _run_sandbox(argv: list, workspace: str, timeout: int, network: bool = False) -> dict:
     if not argv or argv[0] not in _SANDBOX_BINARIES:
         return {"ok": False, "error": "binary not allowed", "exit_code": -1,
                 "stdout": "", "stderr": ""}
-    binary = GO if argv[0] in ("go", "gofmt") else argv[0]
     cwd = _ws_dir(workspace)
+    use_container = SANDBOX_MODE == "container" or (SANDBOX_MODE == "auto" and bool(DOCKER))
+    if use_container and DOCKER:
+        res = _run_sandbox_container(argv, cwd, timeout, network)
+        if res is not None:
+            return res
+        if SANDBOX_MODE == "container":
+            return {"ok": False, "error": "docker unavailable", "exit_code": -1,
+                    "stdout": "", "stderr": "", "mode": "container"}
+    binary = GO if argv[0] in ("go", "gofmt") else argv[0]
     env = dict(os.environ, GOFLAGS="-mod=mod", GOCACHE=os.path.join(cwd, ".gocache"))
     try:
         proc = subprocess.run([binary, *argv[1:]], cwd=cwd, env=env,
                               capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": "timeout", "exit_code": -1, "stdout": "", "stderr": ""}
+        return {"ok": False, "error": "timeout", "exit_code": -1, "stdout": "", "stderr": "",
+                "mode": "host"}
     return {"ok": proc.returncode == 0, "exit_code": proc.returncode,
-            "stdout": proc.stdout[-16000:], "stderr": proc.stderr[-16000:]}
+            "stdout": proc.stdout[-16000:], "stderr": proc.stderr[-16000:], "mode": "host"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -369,7 +426,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"ok": False, "error": "go toolchain not found"})
             try:
                 out = _run_sandbox(req.get("argv", []), req.get("workspace", ""),
-                                   int(req.get("timeout", 300)))
+                                   int(req.get("timeout", 300)),
+                                   network=bool(req.get("network", False)))
             except ValueError as exc:
                 return self._send(400, {"ok": False, "error": str(exc)})
             return self._send(200, out)
