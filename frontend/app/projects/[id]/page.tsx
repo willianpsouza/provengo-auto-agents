@@ -3,10 +3,10 @@ import { use, useEffect, useState } from "react";
 import { API_BROWSER, type ProjectDetail, type VirtueTree } from "@/lib/api";
 
 function healthColor(h: number): string {
-  if (h >= 0.85) return "#3fb950";
-  if (h >= 0.70) return "#d29922";
-  if (h >= 0.50) return "#db8c3a";
-  return "#f85149";
+  if (h >= 0.85) return "#34d399"; // emerald-400
+  if (h >= 0.70) return "#fbbf24"; // amber-400
+  if (h >= 0.50) return "#fb923c"; // orange-400
+  return "#f87171";                // red-400
 }
 const SEASON_ICON: Record<string, string> = {
   spring: "🌱", summer: "☀️", autumn: "🍂", winter: "❄️",
@@ -64,7 +64,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
       <div className="grid">
         <div className="card"><div className="k">Status</div><div style={{ marginTop: 6 }}>
           <span className={`badge ${proj.status === "onboarded" ? "b-ok" : "b-run"}`}>{proj.status}</span></div></div>
-        <div className="card"><div className="k">Path</div><div className="v mono">{proj.path}</div></div>
+        <div className="card"><div className="k">Path</div><div className="mono" style={{ marginTop: 8, fontSize: 13, wordBreak: "break-all" }}>{proj.path}</div></div>
         <div className="card"><div className="k">Onboarded by</div><div className="v">{proj.onboarded_by || "—"}</div></div>
       </div>
 
@@ -102,16 +102,20 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           </div>
           <div className="card" style={{ marginTop: 10 }}>
             <div className="k" style={{ marginBottom: 8 }}>Branch health (faces)</div>
-            {tree.branches.items.map((b) => (
-              <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 7 }}>
-                <span className="mono" style={{ width: 130, fontSize: 12 }}>{b.face}</span>
-                <div style={{ flex: 1, background: "#161b22", borderRadius: 4, height: 14, overflow: "hidden" }}>
-                  <div style={{ width: `${Math.round(b.health * 100)}%`, background: healthColor(b.health), height: "100%" }} />
+            {tree.branches.items.map((b) => {
+              const neutral = b.fruit_count === 0 && b.rotten_count === 0;
+              const color = neutral ? "#475569" : healthColor(b.health); // slate-600 when unmeasured
+              return (
+                <div key={b.id} style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 9 }}>
+                  <span className="mono" style={{ width: 118, fontSize: 11.5, color: "var(--muted)" }}>{b.face}</span>
+                  <div className="hbar-track">
+                    <div className="hbar-fill" style={{ width: `${Math.round(b.health * 100)}%`, background: color }} />
+                  </div>
+                  <span className="mono" style={{ width: 40, textAlign: "right", fontSize: 12, fontWeight: 600, color: neutral ? "var(--dim)" : color }}>{b.health.toFixed(2)}</span>
+                  <span className="muted" style={{ width: 150, fontSize: 11 }}>{b.assessment}</span>
                 </div>
-                <span className="mono" style={{ width: 42, textAlign: "right", fontSize: 12 }}>{b.health.toFixed(2)}</span>
-                <span className="muted" style={{ width: 150, fontSize: 11 }}>{b.assessment}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
           {tree.roots.items.length > 0 && (
             <p className="muted" style={{ marginTop: 8, fontSize: 12 }}>
