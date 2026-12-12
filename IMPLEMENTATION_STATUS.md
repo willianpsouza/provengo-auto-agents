@@ -13,7 +13,7 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 |-------|--------|-------|
 | 0 Environment discovery | ✅ DONE | ENVIRONMENT.md; project + git init; full tree; docs |
 | 1 Core foundation | ✅ DONE | built, up, migrated, real inference + checkpoint + restart recovery validated |
-| 2 Multi-provider | 🟡 PARTIAL | gateway + base + Llama done; OpenAI/Anthropic/Google adapters stubbed, deferred (no keys) |
+| 2 Multi-provider | ✅ MOSTLY | gateway + base + Llama; AgentProvider contract + codex + anthropic (claude) subscription runtimes via host agent-bridge, registered + node-dispatchable; OpenAI/Anthropic API model adapters deferred (no keys) |
 | 3 Orchestration | ✅ MOSTLY | registry (12 agents) + single/sequential + parallel council + consolidation + HITL interrupt/resume + persistence validated; debate/dynamic-decomposition pending |
 | 4 Engineering execution | ✅ MOSTLY | tool registry (fs/git, permissioned/audited) + sandbox runner + workspace/worktree + artifact store (sha256) validated; Go toolchain in sandbox + MCP pending |
 | 5 API & dashboard | ✅ MOSTLY | FastAPI (health/ready/providers/models/agents/executions/execute/council); Next.js dark dashboard live (Overview/Providers/Agents/Executions) on real backend; graph viz + monitor detail pending |
@@ -54,6 +54,10 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 - [x] Sandbox — allow-listed binary, cwd-confined, timeout; ran python → exit 0
 - [x] Workspace/worktree + artifact store (sha256 + DB row)
 - [x] Dashboard — live Overview/Providers/Agents/Executions on real API (no hardcoded data)
+- [x] Agent-runtime providers — AgentProvider contract; codex + anthropic registered (kind=agent,
+      subscription); host agent-bridge (token-gated); codex `exec --json` + claude `-p` validated on
+      host; 14 agents incl. codex-engineer/claude-architect; node dispatch routes provider→runtime.
+      Pending: live container→bridge call (user starts `make agent-bridge`).
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.

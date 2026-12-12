@@ -1,0 +1,91 @@
+"""Agent-runtime providers (§10): codex + claude via the host agent-bridge.
+
+Thin adapters — all CLI exec + auth happens host-side in scripts/agent_bridge.py.
+"""
+from __future__ import annotations
+
+import time
+
+import httpx
+
+from provengo.providers.base import (
+    AgentProvider,
+    AgentTaskRequest,
+    AgentTaskResult,
+    BillingMode,
+    ChatUsage,
+    HealthStatus,
+)
+
+
+class _BridgeClient:
+    def __init__(self, base_url: str, token: str) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.token = token
+
+    async def health(self) -> dict:
+        async with httpx.AsyncClient(timeout=8.0) as c:
+            r = await c.get(f"{self.base_url}/health")
+            r.raise_for_status()
+            return r.json()
+
+    async def run(self, runtime: str, req: AgentTaskRequest) -> dict:
+        payload = {"runtime": runtime, "prompt": req.prompt,
+                   "model": req.model, "timeout": int(req.timeout_seconds)}
+        async with httpx.AsyncClient(timeout=req.timeout_seconds + 15) as c:
+            r = await c.post(f"{self.base_url}/run", json=payload,
+                             headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            r.raise_for_status()
+            return r.json()
+
+
+class _AgentRuntimeProvider(AgentProvider):
+    billing_mode = BillingMode.SUBSCRIPTION  # subscription-backed, NOT paid API
+    runtime: str
+
+    def __init__(self, provider_id: str, runtime: str, client: _BridgeClient) -> None:
+        self.id = provider_id
+        self.runtime = runtime
+        self._client = client
+
+    async def health(self) -> HealthStatus:
+        start = time.perf_counter()
+        try:
+            data = await self._client.health()
+            available = bool(data.get("runtimes", {}).get(self.runtime))
+            latency = (time.perf_counter() - start) * 1000
+            return HealthStatus(
+                healthy=available,
+                detail="runtime available via bridge" if available
+                else f"{self.runtime} CLI not found on host",
+                latency_ms=latency,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return HealthStatus(healthy=False,
+                                detail=f"agent-bridge unreachable: {type(exc).__name__}")
+
+    async def run_task(self, request: AgentTaskRequest) -> AgentTaskResult:
+        start = time.perf_counter()
+        out = await self._client.run(self.runtime, request)
+        u = out.get("usage") or {}
+        return AgentTaskResult(
+            text=out.get("text", ""),
+            provider_id=self.id,
+            runtime=self.runtime,
+            session_id=out.get("session_id"),
+            usage=ChatUsage(prompt_tokens=u.get("prompt_tokens"),
+                            completion_tokens=u.get("completion_tokens"),
+                            total_tokens=u.get("total_tokens")),
+            latency_ms=(time.perf_counter() - start) * 1000,
+            exit_code=int(out.get("exit_code", 0)),
+        )
+
+
+def build_codex_provider(bridge_url: str, token: str) -> _AgentRuntimeProvider:
+    return _AgentRuntimeProvider("codex", "codex", _BridgeClient(bridge_url, token))
+
+
+def build_claude_provider(bridge_url: str, token: str) -> _AgentRuntimeProvider:
+    return _AgentRuntimeProvider("anthropic", "claude", _BridgeClient(bridge_url, token))

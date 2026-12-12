@@ -70,6 +70,12 @@ demo: ## Run software-engineering-pipeline demo
 council: ## Run engineering-council workflow
 	@$(COMPOSE) run --rm api python -m provengo.workflows.engineering_council.run
 
+agent-bridge: ## Start host agent-bridge (codex/claude subscription CLIs). Runs on HOST.
+	@test -f .env || (echo "run: cp .env.example .env"; exit 1)
+	@export $$(grep -E '^(AGENT_BRIDGE_TOKEN|AGENT_BRIDGE_PORT|CODEX_CLI_PATH|CLAUDE_CLI_PATH)=' .env | xargs) && \
+	  test -n "$$AGENT_BRIDGE_TOKEN" || (echo "set AGENT_BRIDGE_TOKEN in .env first"; exit 1) && \
+	  python3 scripts/agent_bridge.py
+
 providers: ## List provider health
 	@$(COMPOSE) run --rm api provengo providers
 

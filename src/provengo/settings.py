@@ -41,9 +41,14 @@ class Settings(BaseSettings):
     allow_paid_api: bool = Field(default=False, alias="ALLOW_PAID_API")
     allow_external_data: bool = Field(default=False, alias="ALLOW_EXTERNAL_DATA")
 
-    # Agent runtimes
+    # Agent runtimes (subscription CLIs via host agent-bridge)
     codex_cli_path: str = Field(default="", alias="CODEX_CLI_PATH")
     claude_cli_path: str = Field(default="", alias="CLAUDE_CLI_PATH")
+    agent_bridge_url: str = Field(default="http://host.docker.internal:8765",
+                                  alias="AGENT_BRIDGE_URL")
+    agent_bridge_token: str = Field(default="", alias="AGENT_BRIDGE_TOKEN")
+    enable_codex: bool = Field(default=True, alias="ENABLE_CODEX")
+    enable_anthropic_agent: bool = Field(default=True, alias="ENABLE_ANTHROPIC_AGENT")
 
     # Observability (external telemetry off by default, §23)
     otel_enabled: bool = Field(default=False, alias="OTEL_ENABLED")

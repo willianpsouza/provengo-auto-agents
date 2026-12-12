@@ -104,3 +104,37 @@ class ModelProvider(BaseProvider):
         """Yield text chunks. Implementations must be async generators."""
         raise NotImplementedError
         yield ""  # pragma: no cover
+
+
+class AgentTaskRequest(BaseModel):
+    prompt: str
+    model: str | None = None
+    timeout_seconds: float = 300.0
+    session_id: str | None = None  # for resumption (§10)
+
+
+class AgentTaskResult(BaseModel):
+    text: str
+    provider_id: str
+    runtime: str
+    session_id: str | None = None
+    usage: ChatUsage = Field(default_factory=ChatUsage)
+    latency_ms: float | None = None
+    exit_code: int = 0
+
+
+class AgentProvider(BaseProvider):
+    """Autonomous agent runtime provider (§10). E.g. codex CLI, claude CLI.
+
+    Runs through an officially supported, subscription-backed CLI. Credentials stay
+    on the host (never in the container, never exposed to an agent, §8). Execution is
+    mediated by the host agent-bridge; the container never shells the CLI directly.
+    """
+
+    kind = ProviderKind.AGENT
+
+    @abc.abstractmethod
+    async def run_task(self, request: AgentTaskRequest) -> AgentTaskResult: ...
+
+    async def list_models(self) -> list[ModelInfo]:  # agent runtimes: runtime-defined
+        return []

@@ -2,7 +2,13 @@
 from __future__ import annotations
 
 from provengo.observability.logging import get_logger
-from provengo.providers.base import BaseProvider, BillingMode, HealthStatus, ModelProvider
+from provengo.providers.base import (
+    AgentProvider,
+    BaseProvider,
+    BillingMode,
+    HealthStatus,
+    ModelProvider,
+)
 from provengo.settings import Settings
 
 log = get_logger("gateway")
@@ -31,6 +37,15 @@ class ProviderGateway:
         if not isinstance(p, ModelProvider):
             raise TypeError(f"{provider_id} is not a model provider")
         return p
+
+    def agent_provider(self, provider_id: str) -> AgentProvider:
+        p = self._providers[provider_id]
+        if not isinstance(p, AgentProvider):
+            raise TypeError(f"{provider_id} is not an agent runtime provider")
+        return p
+
+    def is_agent_runtime(self, provider_id: str) -> bool:
+        return isinstance(self._providers.get(provider_id), AgentProvider)
 
     async def health_all(self) -> dict[str, HealthStatus]:
         out: dict[str, HealthStatus] = {}
@@ -63,7 +78,21 @@ def build_default_gateway(settings: Settings) -> ProviderGateway:
     gw = ProviderGateway(settings)
     gw.register(LlamaProvider(base_url=settings.ollama_base_url, provider_id="llama"))
 
-    # External model providers registered only when a key is present; otherwise
-    # they remain unregistered (declared unsupported in PROVIDERS.md). No silent billing.
-    # (Adapters implemented in providers/{openai,anthropic,google}; wired in Phase 2.)
+    # Agent-runtime providers (subscription CLIs via host bridge). Registered when a
+    # bridge token is configured; no API keys, no paid billing (BillingMode.SUBSCRIPTION).
+    if settings.agent_bridge_token:
+        from provengo.providers.agent_runtime import (
+            build_claude_provider,
+            build_codex_provider,
+        )
+
+        if settings.enable_codex:
+            gw.register(build_codex_provider(settings.agent_bridge_url,
+                                             settings.agent_bridge_token))
+        if settings.enable_anthropic_agent:
+            gw.register(build_claude_provider(settings.agent_bridge_url,
+                                              settings.agent_bridge_token))
+
+    # External model providers (OpenAI/Anthropic API) registered only when a key is
+    # present; otherwise unsupported (PROVIDERS.md). No silent billing.
     return gw

@@ -10,7 +10,7 @@ from langgraph.graph import END, START, StateGraph
 from provengo.engine.registry import AgentDefinition, AgentRegistry
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability.logging import bind_execution, get_logger
-from provengo.providers.base import ChatMessage, ChatRequest
+from provengo.providers.base import AgentTaskRequest, ChatMessage, ChatRequest
 from provengo.providers.gateway import ProviderGateway
 from provengo.settings import Settings
 
@@ -29,10 +29,31 @@ def make_agent_node(
             agent_id=agent.id,
             provider_id=agent.model.provider,
         )
-        model_id = agent.model.model or settings.llama_default_model
         gateway.assert_external_allowed(agent.model.provider)  # safety gate
-        provider = gateway.model_provider(agent.model.provider)
+        started = time.perf_counter()
 
+        if gateway.is_agent_runtime(agent.model.provider):
+            # Dispatch to a registered agent handler (codex/claude via host bridge, §10).
+            runtime = gateway.agent_provider(agent.model.provider)
+            prompt = f"{agent.system_prompt or agent.name}\n\n{state.get('requirement', '')}"
+            log.info("agent.start", runtime=agent.model.provider)
+            ares = await runtime.run_task(AgentTaskRequest(
+                prompt=prompt, model=agent.model.model,
+                timeout_seconds=float(agent.execution.timeout_seconds)))
+            log.info("agent.done", runtime=agent.model.provider,
+                     latency_ms=round((time.perf_counter() - started) * 1000, 1),
+                     status="COMPLETED")
+            result = AgentResult(
+                agent_id=agent.id, agent_version=agent.version,
+                provider_id=ares.provider_id, model_id=ares.runtime,
+                output=ares.text, latency_ms=ares.latency_ms,
+                usage=ares.usage.model_dump(),
+                structured={"session_id": ares.session_id},
+                created_at=datetime.now(timezone.utc))
+            return {"agent_results": [result], "status": ExecutionStatus.COMPLETED.value}
+
+        model_id = agent.model.model or settings.llama_default_model
+        provider = gateway.model_provider(agent.model.provider)
         req = ChatRequest(
             model=model_id,
             messages=[
@@ -42,13 +63,11 @@ def make_agent_node(
             temperature=agent.model.temperature,
             timeout_seconds=float(agent.execution.timeout_seconds),
         )
-        started = time.perf_counter()
         log.info("agent.start", model=model_id)
         resp = await provider.chat(req)
-        elapsed = (time.perf_counter() - started) * 1000
-        log.info("agent.done", model=model_id, latency_ms=round(elapsed, 1),
+        log.info("agent.done", model=model_id,
+                 latency_ms=round((time.perf_counter() - started) * 1000, 1),
                  status="COMPLETED")
-
         result = AgentResult(
             agent_id=agent.id,
             agent_version=agent.version,

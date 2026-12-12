@@ -1,0 +1,25 @@
+id: claude-architect
+name: Claude Architect
+version: 1.0.0
+enabled: true
+description: >
+  Architecture/review agent backed by the Anthropic Claude CLI (subscription), run
+  non-interactively via the host agent-bridge.
+model:
+  provider: anthropic
+  model: null
+  temperature: 0.1
+execution:
+  max_iterations: 4
+  timeout_seconds: 300
+  concurrency: 1
+tools: []
+workspace:
+  isolation: worktree
+  sandbox: true
+approval:
+  merge: required
+  deployment: required
+data_policy:
+  external_transmission: denied
+prompt: system.md
