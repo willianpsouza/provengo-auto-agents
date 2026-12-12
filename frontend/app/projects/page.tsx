@@ -8,6 +8,8 @@ export default function Projects() {
   const [root, setRoot] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState<string>("");
+  const [newName, setNewName] = useState("");
+  const [newStack, setNewStack] = useState("empty");
 
   async function load() {
     try {
@@ -32,6 +34,20 @@ export default function Projects() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path }),
     });
+    setBusy(""); load();
+  }
+  async function scaffold() {
+    const name = newName.trim();
+    if (!name) return;
+    setErr(""); setBusy("__new__");
+    const r = await fetch(`${API_BROWSER}/api/v1/projects/scaffold`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, stack: newStack }),
+    });
+    if (!r.ok) {
+      const e = await r.json().catch(() => ({}));
+      setErr(`scaffold failed: ${e.detail ?? r.status}`);
+    } else { setNewName(""); }
     setBusy(""); load();
   }
   async function onboard(id: string, runtime: string) {
@@ -71,6 +87,33 @@ export default function Projects() {
         (codex/claude, read-only) investigates each project and stores a capability profile.
         Host root: <span className="mono">{root || "?"}</span></p>
       {err && <div className="err">{err}</div>}
+
+      <h2>New project <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— from zero</span></h2>
+      <div className="card" style={{ display: "flex", alignItems: "flex-end", gap: 12, flexWrap: "wrap" }}>
+        <div style={{ flex: "1 1 220px" }}>
+          <label>Name</label>
+          <input className="input" placeholder="e.g. ProvengoCRM" value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") scaffold(); }} />
+        </div>
+        <div style={{ flex: "0 1 170px" }}>
+          <label>Stack</label>
+          <select className="select" value={newStack} onChange={(e) => setNewStack(e.target.value)}>
+            <option value="empty">empty</option>
+            <option value="go">Go</option>
+            <option value="python">Python</option>
+            <option value="node">Node</option>
+          </select>
+        </div>
+        <button className="btn" disabled={busy === "__new__" || !newName.trim()} onClick={scaffold}>
+          {busy === "__new__" ? "creating…" : "Scaffold + register"}
+        </button>
+      </div>
+      <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+        Creates a directory under <span className="mono">{root || "the host root"}</span> with a
+        minimal skeleton (README, .gitignore, git init, chosen stack), registers it, and seeds a
+        Virtue Tree. Agents build from there.
+      </p>
 
       <h2>Registered</h2>
       <table>

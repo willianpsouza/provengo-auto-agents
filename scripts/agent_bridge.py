@@ -67,6 +67,63 @@ def _proj_dir(name: str) -> str:
     return p
 
 
+_SAFE_NAME_CHARS = set(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-")
+
+
+def _scaffold_project(name: str, stack: str = "empty") -> dict:
+    """Create a NEW project directory under PROJECTS_ROOT with a minimal skeleton.
+
+    Confined to PROJECTS_ROOT, refuses unsafe names and existing directories, and only ever
+    writes inside the newly created directory. git init is local (no network).
+    """
+    name = (name or "").strip()
+    if not name or name in (".", "..") or not set(name) <= _SAFE_NAME_CHARS:
+        raise ValueError("invalid name: use letters, digits, dot, dash, underscore only")
+    dest = os.path.abspath(os.path.join(PROJECTS_ROOT, name))
+    if not dest.startswith(PROJECTS_ROOT + os.sep):
+        raise ValueError("project escapes root")
+    if os.path.exists(dest):
+        raise ValueError("already exists")
+    stack = (stack or "empty").lower()
+    os.makedirs(dest)
+    created: list = []
+
+    def _w(rel: str, content: str) -> None:
+        full = os.path.join(dest, rel)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        created.append(rel)
+
+    _w("README.md", f"# {name}\n\nScaffolded by ProvengoAutoAgents.\n")
+    _w(".gitignore",
+       "node_modules/\n__pycache__/\n.venv/\ndist/\nbuild/\n.coverage\ncoverage.xml\n")
+    slug = name.lower()
+    if stack == "go":
+        _w("go.mod", f"module {slug}\n\ngo 1.22\n")
+        _w("main.go", 'package main\n\nimport "fmt"\n\nfunc main() {\n'
+                      f'\tfmt.Println("hello from {name}")\n}}\n')
+    elif stack == "python":
+        _w("pyproject.toml", f'[project]\nname = "{slug}"\nversion = "0.1.0"\n'
+                             'requires-python = ">=3.11"\n')
+        _w(f"src/{slug}/__init__.py", '__version__ = "0.1.0"\n')
+        _w("tests/test_smoke.py", "def test_smoke():\n    assert True\n")
+    elif stack == "node":
+        _w("package.json", json.dumps(
+            {"name": slug, "version": "0.1.0", "private": True, "type": "module",
+             "scripts": {"start": "node index.js"}}, indent=2) + "\n")
+        _w("index.js", f'console.log("hello from {name}");\n')
+    git_ok = False
+    try:
+        subprocess.run(["git", "init", "-q"], cwd=dest, check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        git_ok = True
+    except Exception:  # noqa: BLE001 - git optional; scaffold still succeeds
+        pass
+    return {"name": name, "path": dest, "stack": stack, "created": created, "git_init": git_ok}
+
+
 def _list_projects() -> list:
     if not os.path.isdir(PROJECTS_ROOT):
         return []
@@ -411,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/run", "/sandbox", "/project/scan", "/project/runtime",
-                             "/project/virtue-artifact"):
+                             "/project/virtue-artifact", "/project/scaffold"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
@@ -452,6 +509,15 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self._send(400, {"ok": False, "error": str(exc)})
             return self._send(200, {"ok": True, **out})
+
+        if self.path == "/project/scaffold":
+            try:
+                out = _scaffold_project(req.get("name", ""), req.get("stack", "empty"))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            except OSError as exc:
+                return self._send(500, {"ok": False, "error": str(exc)})
+            return self._send(201, {"ok": True, **out})
 
         runtime = req.get("runtime")
         prompt = req.get("prompt", "")

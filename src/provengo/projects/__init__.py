@@ -56,6 +56,12 @@ async def candidates(settings: Settings) -> dict[str, Any]:
     return await client.list_projects()
 
 
+async def scaffold(settings: Settings, name: str, stack: str = "empty") -> dict[str, Any]:
+    """Create a brand-new project directory on the host (via the bridge, confined to the root)."""
+    client = bridge_client(settings.agent_bridge_url, settings.agent_bridge_token)
+    return await client.scaffold_project(name, stack)
+
+
 async def scan(settings: Settings, name: str) -> dict[str, Any]:
     client = bridge_client(settings.agent_bridge_url, settings.agent_bridge_token)
     return await client.scan_project(name)

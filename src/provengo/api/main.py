@@ -369,6 +369,36 @@ async def register_project(body: RegisterProjectRequest) -> dict[str, Any]:
     return await proj_repo.create_project(get_settings().database_url, name, body.path)
 
 
+class ScaffoldRequest(BaseModel):
+    name: str
+    stack: str = "empty"           # empty | go | python | node
+
+
+_STACK_LANGS = {"go": ["Go"], "python": ["Python"], "node": ["JavaScript"]}
+
+
+@app.post("/api/v1/projects/scaffold", status_code=201)
+async def scaffold_project_route(body: ScaffoldRequest) -> dict[str, Any]:
+    """Create a brand-new project from zero: scaffold a host directory (via the bridge),
+    register it, and seed a Virtue Tree. The on-ramp a new build (e.g. a CRM) starts from."""
+    from provengo import projects as projects_mod
+    s = get_settings()
+    try:
+        res = await projects_mod.scaffold(s, body.name, body.stack)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
+    name = res.get("name", body.name)
+    proj = await proj_repo.create_project(s.database_url, name, name)
+    faces, roots = vt.faces_and_roots(
+        {"languages": _STACK_LANGS.get(body.stack.lower(), []), "frameworks": [], "summary": ""})
+    tree = vt.init_from_faces(faces, roots)
+    await vt_repo.upsert_tree(s.database_url, proj["id"], tree)
+    return {"ok": True, "project": proj, "scaffold": res}
+
+
 @app.get("/api/v1/projects/{project_id}")
 async def project_detail(project_id: str) -> dict[str, Any]:
     s = get_settings()

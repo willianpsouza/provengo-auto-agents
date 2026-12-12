@@ -90,6 +90,19 @@ class _BridgeClient:
             r.raise_for_status()
             return r.json()
 
+    async def scaffold_project(self, name: str, stack: str = "empty") -> dict:
+        """Create a new project directory under the bridge PROJECTS_ROOT (confined, write)."""
+        async with httpx.AsyncClient(timeout=30.0) as c:
+            r = await c.post(f"{self.base_url}/project/scaffold",
+                             json={"name": name, "stack": stack},
+                             headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            if r.status_code == 400:
+                raise ValueError(r.json().get("error", "invalid scaffold request"))
+            r.raise_for_status()
+            return r.json()
+
     async def run_on_project(self, runtime: str, prompt: str, project: str,
                              timeout: int = 420) -> dict:  # noqa: ASYNC109
         """Run codex/claude read-only with cwd = the project (onboarding, review)."""
