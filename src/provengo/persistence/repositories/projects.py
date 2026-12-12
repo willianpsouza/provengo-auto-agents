@@ -29,7 +29,8 @@ async def create_project(database_url: str, name: str, path: str) -> dict:
 
 _SELECT = (
     "id, name, path, status, languages, frameworks, build_cmd, test_cmd, entrypoints, "
-    "summary, onboarded_by, onboarded_at, created_at, updated_at"
+    "summary, onboarded_by, onboarded_at, created_at, updated_at, "
+    "EXISTS(SELECT 1 FROM virtue_trees v WHERE v.project_id = projects.id) AS has_virtue_tree"
 )
 
 

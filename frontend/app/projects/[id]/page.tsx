@@ -1,6 +1,7 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import { API_BROWSER, type ProjectDetail, type VirtueTree } from "@/lib/api";
+import { API_BROWSER, type ProjectDetail, type ProjectRuntime, type VirtueTree } from "@/lib/api";
+import { TechChips } from "../../tech";
 
 function healthColor(h: number): string {
   if (h >= 0.85) return "#34d399"; // emerald-400
@@ -25,6 +26,8 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [tree, setTree] = useState<VirtueTree | null>(null);
+  const [rt, setRt] = useState<ProjectRuntime | null>(null);
+  const [rtErr, setRtErr] = useState(false);
 
   async function load() {
     const p = await fetch(`${API_BROWSER}/api/v1/projects/${id}`).then((r) => r.json());
@@ -34,7 +37,13 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     const r = await fetch(`${API_BROWSER}/api/v1/projects/${id}/virtue-tree`);
     setTree(r.ok ? await r.json() : null);
   }
-  useEffect(() => { load(); loadTree(); }, [id]);
+  async function loadRuntime() {
+    try {
+      const r = await fetch(`${API_BROWSER}/api/v1/projects/${id}/runtime`);
+      if (r.ok) { setRt(await r.json()); setRtErr(false); } else setRtErr(true);
+    } catch { setRtErr(true); }
+  }
+  useEffect(() => { load(); loadTree(); loadRuntime(); }, [id]);
 
   async function seedTree() {
     await fetch(`${API_BROWSER}/api/v1/projects/${id}/virtue-tree/seed`, { method: "POST" });
@@ -65,8 +74,48 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         <div className="card"><div className="k">Status</div><div style={{ marginTop: 6 }}>
           <span className={`badge ${proj.status === "onboarded" ? "b-ok" : "b-run"}`}>{proj.status}</span></div></div>
         <div className="card"><div className="k">Path</div><div className="mono" style={{ marginTop: 8, fontSize: 13, wordBreak: "break-all" }}>{proj.path}</div></div>
+        <div className="card"><div className="k">Runtime</div><div style={{ marginTop: 6 }}>
+          {rt
+            ? <span className={`badge ${rt.running ? "b-ok" : "b-warn"}`}>{rt.running ? "running" : "stopped"}</span>
+            : <span className="muted" style={{ fontSize: 13 }}>{rtErr ? "bridge offline" : "checking…"}</span>}
+        </div></div>
+        <div className="card"><div className="k">Decision health</div><div style={{ marginTop: 6 }}>
+          <span className={`badge ${proj.has_virtue_tree ? "b-ok" : "b-run"}`}>
+            {proj.has_virtue_tree ? "🌳 tree present" : "no tree"}</span></div></div>
         <div className="card"><div className="k">Onboarded by</div><div className="v">{proj.onboarded_by || "—"}</div></div>
       </div>
+
+      <h2>Runtime &amp; Stack <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— live, read-only via host bridge</span></h2>
+      {rt ? (
+        <div className="card">
+          <div style={{ marginBottom: rt.technologies.length ? 12 : 0 }}>
+            <TechChips techs={rt.technologies} />
+          </div>
+          {rt.services.length > 0 ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {rt.services.map((s) => {
+                const on = s.state === "running";
+                return (
+                  <div key={s.name} style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 13 }}>
+                    <span className="svc-dot" style={{ color: on ? "var(--accent)" : "var(--dim)" }} />
+                    <span className="mono" style={{ width: 150 }}>{s.name}</span>
+                    <span className="muted" style={{ width: 90 }}>{s.state || "—"}</span>
+                    <span className="muted mono" style={{ fontSize: 11 }}>{s.status || s.image || ""}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>
+              {rt.docker_available ? "No compose services up for this project." : "Docker not available on host."}</p>
+          )}
+          {rt.readme && !proj.summary && (
+            <p className="muted" style={{ marginTop: 12, paddingTop: 12, borderTop: "1px solid var(--border)" }}>{rt.readme}</p>
+          )}
+        </div>
+      ) : (
+        <div className="card muted">{rtErr ? "Host bridge unavailable — start it with make bridge-dev." : "Inspecting…"}</div>
+      )}
 
       {proj.status === "onboarded" ? (
         <>

@@ -31,6 +31,7 @@ TOKEN = os.environ.get("AGENT_BRIDGE_TOKEN", "")
 CODEX = os.environ.get("CODEX_CLI_PATH") or shutil.which("codex") or ""
 CLAUDE = os.environ.get("CLAUDE_CLI_PATH") or shutil.which("claude") or ""
 GO = os.environ.get("GO_PATH") or shutil.which("go") or ""
+DOCKER = os.environ.get("DOCKER_PATH") or shutil.which("docker") or ""
 # Host path that maps to the container's /app/workspaces (bind mount).
 WORKSPACES = os.path.abspath(os.environ.get("AGENT_BRIDGE_WORKSPACES", "./workspaces"))
 # Root under which local projects may be registered/scanned/onboarded (confined).
@@ -95,6 +96,124 @@ def _scan_project(name: str) -> dict:
                 ext_counts[ext] = ext_counts.get(ext, 0) + 1
     top_exts = dict(sorted(ext_counts.items(), key=lambda kv: -kv[1])[:12])
     return {"name": name, "markers": markers, "top_dirs": top, "ext_counts": top_exts}
+
+
+# Technology detection (deterministic; no LLM). Substring match over the compose file.
+_TECH_KEYWORDS = {
+    "postgres": "postgres", "postgresql": "postgres", "timescale": "postgres",
+    "pgbouncer": "pgbouncer", "mysql": "mysql", "mariadb": "mariadb", "mongo": "mongodb",
+    "redis": "redis", "valkey": "redis", "memcached": "memcached",
+    "nginx": "nginx", "caddy": "caddy", "traefik": "traefik", "haproxy": "haproxy",
+    "envoy": "envoy", "rabbitmq": "rabbitmq", "kafka": "kafka", "nats": "nats",
+    "elasticsearch": "elasticsearch", "opensearch": "opensearch", "clickhouse": "clickhouse",
+    "scylla": "scylladb", "cassandra": "cassandra", "minio": "minio", "ollama": "ollama",
+    "prometheus": "prometheus", "grafana": "grafana", "keycloak": "keycloak",
+}
+_COMPOSE_FILES = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+
+
+def _marker_techs(root: str) -> set:
+    def m(f: str) -> bool:
+        return os.path.exists(os.path.join(root, f))
+    t = set()
+    if m("go.mod"):
+        t.add("go")
+    if m("package.json"):
+        t.add("node")
+    if m("pyproject.toml") or m("requirements.txt"):
+        t.add("python")
+    if m("Cargo.toml"):
+        t.add("rust")
+    if m("pom.xml") or m("build.gradle"):
+        t.add("java")
+    if m("Dockerfile") or any(m(c) for c in _COMPOSE_FILES):
+        t.add("docker")
+    return t
+
+
+def _compose_techs(root: str) -> set:
+    techs: set = set()
+    for fn in _COMPOSE_FILES:
+        fp = os.path.join(root, fn)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            with open(fp, errors="replace") as fh:
+                text = fh.read().lower()
+        except OSError:
+            continue
+        for kw, tech in _TECH_KEYWORDS.items():
+            if kw in text:
+                techs.add(tech)
+    return techs
+
+
+def _compose_status(root: str) -> dict:
+    """Read-only `docker compose ps` for the project's own compose. Never starts/stops."""
+    if not DOCKER or not any(os.path.isfile(os.path.join(root, c)) for c in _COMPOSE_FILES):
+        return {"available": bool(DOCKER), "services": []}
+    try:
+        proc = subprocess.run([DOCKER, "compose", "ps", "--all", "--format", "json"],
+                              cwd=root, capture_output=True, text=True, timeout=12)
+    except (subprocess.TimeoutExpired, OSError):
+        return {"available": True, "services": [], "error": "status query failed"}
+    if proc.returncode != 0:
+        return {"available": True, "services": []}
+    out = proc.stdout.strip()
+    rows: list = []
+    if out.startswith("["):
+        try:
+            rows = json.loads(out)
+        except json.JSONDecodeError:
+            rows = []
+    else:
+        for line in out.splitlines():
+            line = line.strip()
+            if line:
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+    services = [{"name": r.get("Service") or r.get("Name"),
+                 "state": (r.get("State") or "").lower(),
+                 "status": r.get("Status"),
+                 "image": r.get("Image")} for r in rows]
+    return {"available": True, "services": services}
+
+
+def _readme_summary(root: str, limit: int = 400) -> str:
+    """First real prose of the README (skip headings, badges, HTML, rules)."""
+    for fn in ("README.md", "README.MD", "Readme.md", "readme.md", "README", "README.txt"):
+        fp = os.path.join(root, fn)
+        if not os.path.isfile(fp):
+            continue
+        try:
+            with open(fp, errors="replace") as fh:
+                lines = fh.read().splitlines()
+        except OSError:
+            return ""
+        out: list = []
+        for ln in lines:
+            s = ln.strip()
+            if (not s or s.startswith(("#", "![", "[!", "---", "===", "<", "|", "```", "> "))
+                    or s.startswith("- [")):
+                continue
+            out.append(s)
+            if sum(len(x) for x in out) > limit:
+                break
+        return " ".join(out)[:limit]
+    return ""
+
+
+def _project_runtime(name: str) -> dict:
+    """Technologies (static) + live compose status + README description. Read-only."""
+    root = _proj_dir(name)
+    techs = sorted(_marker_techs(root) | _compose_techs(root))
+    st = _compose_status(root)
+    running = any(s["state"] == "running" for s in st["services"])
+    return {"name": name, "technologies": techs, "running": running,
+            "docker_available": st.get("available", False), "services": st["services"],
+            "readme": _readme_summary(root)}
 
 
 def _run_codex(prompt: str, model: str | None, timeout: int,
@@ -219,7 +338,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/run", "/sandbox", "/project/scan"):
+        if self.path not in ("/run", "/sandbox", "/project/scan", "/project/runtime"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
@@ -242,6 +361,13 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/project/scan":
             try:
                 out = _scan_project(req.get("project", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            return self._send(200, {"ok": True, **out})
+
+        if self.path == "/project/runtime":
+            try:
+                out = _project_runtime(req.get("project", ""))
             except ValueError as exc:
                 return self._send(400, {"ok": False, "error": str(exc)})
             return self._send(200, {"ok": True, **out})

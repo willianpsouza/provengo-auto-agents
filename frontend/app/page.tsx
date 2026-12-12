@@ -35,7 +35,10 @@ export default async function Overview() {
             <a className="card proj-card" key={p.id} href={`/projects/${p.id}`}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                 <span style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</span>
-                <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>
+                <span style={{ display: "flex", gap: 6 }}>
+                  {p.has_virtue_tree && <span className="badge b-ok" title="Virtue Tree present">🌳</span>}
+                  <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>
+                </span>
               </div>
               <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
                 {(p.languages?.length ? p.languages.join(" · ") : "not onboarded")}

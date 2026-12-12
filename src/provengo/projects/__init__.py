@@ -61,6 +61,12 @@ async def scan(settings: Settings, name: str) -> dict[str, Any]:
     return await client.scan_project(name)
 
 
+async def runtime(settings: Settings, name: str) -> dict[str, Any]:
+    """Live technologies + docker compose status + README description (read-only)."""
+    client = bridge_client(settings.agent_bridge_url, settings.agent_bridge_token)
+    return await client.project_runtime(name)
+
+
 async def onboard(settings: Settings, project_id: str, path: str,
                   runtime: str = "codex") -> dict[str, Any]:
     client = bridge_client(settings.agent_bridge_url, settings.agent_bridge_token)

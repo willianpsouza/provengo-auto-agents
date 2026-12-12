@@ -52,6 +52,12 @@ export type Project = {
   languages: string[]; frameworks: string[]; build_cmd: string | null;
   test_cmd: string | null; entrypoints: string[]; summary: string | null;
   onboarded_by: string | null; onboarded_at: string | null;
+  has_virtue_tree?: boolean;
+};
+export type ProjectRuntime = {
+  name: string; technologies: string[]; running: boolean;
+  docker_available: boolean; readme: string;
+  services: { name: string; state: string; status: string | null; image: string | null }[];
 };
 export type ProjectDetail = Project & {
   profile: Record<string, unknown>;

@@ -317,6 +317,21 @@ async def onboard_project(project_id: str, body: OnboardRequest) -> dict[str, An
     return await projects_mod.onboard(s, project_id, proj["path"], runtime=body.runtime)
 
 
+@app.get("/api/v1/projects/{project_id}/runtime")
+async def project_runtime(project_id: str) -> dict[str, Any]:
+    """Live technologies + docker compose status + README description (via host bridge)."""
+    from provengo import projects as projects_mod
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    try:
+        return await projects_mod.runtime(s, proj["path"])
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
+
+
 @app.get("/api/v1/projects/{project_id}/virtue-tree")
 async def project_virtue_tree(project_id: str) -> dict[str, Any]:
     """The project's Virtue Tree v2.1 (recomputed on read). 404 if not onboarded yet."""
