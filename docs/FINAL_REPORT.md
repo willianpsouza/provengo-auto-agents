@@ -1,6 +1,7 @@
 # ProvengoAutoAgents — Final Implementation Report
 
 Date: 2026-12-12 · Version 0.1.0 · Host: Apple M5 Pro, macOS 26.7.3 arm64
+Repository: https://github.com/willianpsouza/provengo-auto-agents (public, Apache-2.0)
 
 ## 1. Summary
 A local-first, multi-provider AI agent orchestration platform built and **validated with
@@ -86,3 +87,9 @@ Localhost-only binding + TrustedHost; secrets never committed/logged (redaction)
 paid-API + external-data hard gates off by default; subscription credentials host-only via
 token-gated bridge; human approval before destructive/publish/merge/deploy; untrusted
 retrieved content never overrides policy. Full detail: SECURITY.md.
+
+## 9. Publication
+Published public on GitHub at https://github.com/willianpsouza/provengo-auto-agents under
+the Apache License 2.0 (© 2026 Willian De Souza). Pre-publish secret scan confirmed only
+`.env.example` is tracked (no `.env`, keys or tokens). Default branch `main`; complete
+README with architecture, API reference, and measured evaluation results.
