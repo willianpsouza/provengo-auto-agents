@@ -54,6 +54,7 @@ export type Project = {
   test_cmd: string | null; entrypoints: string[]; summary: string | null;
   onboarded_by: string | null; onboarded_at: string | null;
   has_virtue_tree?: boolean;
+  facts?: ProjectFacts;
 };
 export type ProjectRuntime = {
   name: string; technologies: string[]; running: boolean;

@@ -48,6 +48,23 @@ export default function Projects() {
       s === "onboarding" ? "b-warn" : "b-run";
   }
 
+  function signals(p: Project) {
+    const f = p.facts ?? {};
+    const running = f.runtime?.running;
+    const priv = f.git?.git?.private;
+    const t = f.tests?.tests;
+    return (
+      <span style={{ display: "inline-flex", gap: 5, flexWrap: "wrap" }}>
+        {running && <span className="badge b-ok" title="compose services up">● running</span>}
+        {priv === true && <span className="badge b-bad" title="private git remote">🔒</span>}
+        {priv === false && <span className="badge b-run" title="public git remote">public</span>}
+        {p.has_virtue_tree && <span className="badge b-run" title="virtue tree present">🌳</span>}
+        {t?.has_tests && <span className="badge b-ok" title={`${t.frameworks.join(", ")}${t.coverage_pct != null ? ` · ${t.coverage_pct}% cov` : ""}`}>✓ {t.test_files}</span>}
+        {!running && priv == null && !p.has_virtue_tree && !t?.has_tests && <span className="muted">—</span>}
+      </span>
+    );
+  }
+
   return (
     <>
       <p className="muted">Local directories the platform can work on. An onboarding agent
@@ -57,12 +74,13 @@ export default function Projects() {
 
       <h2>Registered</h2>
       <table>
-        <thead><tr><th>Name</th><th>Status</th><th>Languages</th><th>Onboarded by</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Status</th><th>Signals</th><th>Languages</th><th>Onboarded by</th><th></th></tr></thead>
         <tbody>
           {projects.map((p) => (
             <tr key={p.id}>
               <td className="mono"><a href={`/projects/${p.id}`}>{p.name}</a></td>
               <td><span className={`badge ${badge(p.status)}`}>{p.status}</span></td>
+              <td>{signals(p)}</td>
               <td className="muted">{p.languages?.join(", ") || "—"}</td>
               <td className="muted">{p.onboarded_by || "—"}</td>
               <td>
@@ -73,7 +91,7 @@ export default function Projects() {
               </td>
             </tr>
           ))}
-          {projects.length === 0 && <tr><td colSpan={5} className="muted">Nenhum projeto registrado.</td></tr>}
+          {projects.length === 0 && <tr><td colSpan={6} className="muted">Nenhum projeto registrado.</td></tr>}
         </tbody>
       </table>
 
