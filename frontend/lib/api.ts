@@ -24,7 +24,8 @@ export type WorkflowGraph = { id: string; nodes: string[]; edges: [string, strin
 export type Artifact = { id: string; kind: string; path: string; sha256: string; created_at: string };
 export type Event = {
   ts: string; event_type: string; agent_id: string | null;
-  provider_id: string | null; model_id: string | null; status: string | null;
+  provider_id: string | null; model_id: string | null;
+  duration_ms: number | null; status: string | null;
 };
 export type ExecutionDetail = Execution & { events: Event[]; artifacts: Artifact[] };
 
