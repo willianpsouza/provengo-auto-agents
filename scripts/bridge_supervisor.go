@@ -101,7 +101,19 @@ func main() {
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	log.Printf("supervisor: watching %v (every %s); cmd: %v", watch, interval, cmd)
 
+	// Crash-loop guard: a child that dies before healthyAfter is a "fast failure"
+	// (usually a config error, e.g. missing AGENT_BRIDGE_TOKEN). Back off exponentially
+	// and give up after maxFastFails in a row, so a misconfig fails loudly, not forever.
+	const (
+		healthyAfter = 5 * time.Second
+		baseBackoff  = 2 * time.Second
+		maxBackoff   = 30 * time.Second
+		maxFastFails = 5
+	)
+	fastFails := 0
+
 	for {
+		startedAt := time.Now()
 		proc := start(cmd)
 		base := mtimes(watch)
 		done := make(chan error, 1)
@@ -125,8 +137,25 @@ func main() {
 				return
 			case err := <-done:
 				tick.Stop()
-				log.Printf("supervisor: bridge exited (%v); restarting in 2s", err)
-				time.Sleep(2 * time.Second)
+				if time.Since(startedAt) < healthyAfter {
+					fastFails++
+				} else {
+					fastFails = 0 // ran long enough to be healthy; reset
+				}
+				if fastFails >= maxFastFails {
+					log.Fatalf("supervisor: bridge failed %d times in a row (last: %v); "+
+						"giving up — check config (e.g. run via 'make bridge-dev' so "+
+						"AGENT_BRIDGE_TOKEN is exported)", fastFails, err)
+				}
+				backoff := baseBackoff
+				if fastFails > 0 {
+					backoff = baseBackoff << (fastFails - 1)
+					if backoff > maxBackoff {
+						backoff = maxBackoff
+					}
+				}
+				log.Printf("supervisor: bridge exited (%v); restarting in %s", err, backoff)
+				time.Sleep(backoff)
 				break inner
 			case <-tick.C:
 				if changed(base, mtimes(watch)) {
@@ -134,6 +163,7 @@ func main() {
 					tick.Stop()
 					terminate(proc)
 					<-done
+					fastFails = 0 // intentional reload, not a failure
 					time.Sleep(300 * time.Millisecond) // let the port free
 					break inner
 				}
