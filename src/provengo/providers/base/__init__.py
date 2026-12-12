@@ -111,6 +111,8 @@ class AgentTaskRequest(BaseModel):
     model: str | None = None
     timeout_seconds: float = 300.0
     session_id: str | None = None  # for resumption (§10)
+    workspace: str | None = None   # run in this workspace (relative to bridge root)
+    write: bool = False            # allow the agent to create/edit files there
 
 
 class AgentTaskResult(BaseModel):

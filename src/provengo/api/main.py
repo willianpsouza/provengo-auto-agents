@@ -131,6 +131,19 @@ async def council(body: CouncilRequest) -> dict[str, Any]:
     return result
 
 
+class PipelineRequest(BaseModel):
+    requirement: str
+    workspace: str = "task-api"
+
+
+@app.post("/api/v1/workflows/software-engineering-pipeline/execute")
+async def software_pipeline(body: PipelineRequest) -> dict[str, Any]:
+    from provengo.workflows.software_engineering.pipeline import run_software_pipeline
+
+    s = get_settings()
+    return await run_software_pipeline(s, body.requirement, workspace=body.workspace)
+
+
 @app.get("/api/v1/executions")
 async def executions(limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
     s = get_settings()

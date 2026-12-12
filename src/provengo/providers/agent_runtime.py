@@ -31,9 +31,20 @@ class _BridgeClient:
 
     async def run(self, runtime: str, req: AgentTaskRequest) -> dict:
         payload = {"runtime": runtime, "prompt": req.prompt,
-                   "model": req.model, "timeout": int(req.timeout_seconds)}
+                   "model": req.model, "timeout": int(req.timeout_seconds),
+                   "workspace": req.workspace, "write": req.write}
         async with httpx.AsyncClient(timeout=req.timeout_seconds + 15) as c:
             r = await c.post(f"{self.base_url}/run", json=payload,
+                             headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            r.raise_for_status()
+            return r.json()
+
+    async def sandbox(self, argv: list[str], workspace: str, timeout: int = 300) -> dict:
+        async with httpx.AsyncClient(timeout=timeout + 15) as c:
+            r = await c.post(f"{self.base_url}/sandbox",
+                             json={"argv": argv, "workspace": workspace, "timeout": timeout},
                              headers={"X-Bridge-Token": self.token})
             if r.status_code == 401:
                 raise PermissionError("agent-bridge rejected token")
@@ -81,6 +92,10 @@ class _AgentRuntimeProvider(AgentProvider):
             latency_ms=(time.perf_counter() - start) * 1000,
             exit_code=int(out.get("exit_code", 0)),
         )
+
+
+def bridge_client(bridge_url: str, token: str) -> _BridgeClient:
+    return _BridgeClient(bridge_url, token)
 
 
 def build_codex_provider(bridge_url: str, token: str) -> _AgentRuntimeProvider:
