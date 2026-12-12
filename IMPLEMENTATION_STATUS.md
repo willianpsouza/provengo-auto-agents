@@ -19,7 +19,7 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 | 5 API & dashboard | ✅ MOSTLY | FastAPI (health/ready/providers/models/agents/executions/execute/council); Next.js dark dashboard live (Overview/Providers/Agents/Executions) on real backend; graph viz + monitor detail pending |
 | 6 Reliability & observability | ✅ MOSTLY | JSON logging + redaction + benchmark; Prometheus metrics (/api/v1/metrics) instrumenting executions/agents/providers/tokens + optional Prometheus profile; idempotency + finish + restart-recovery tests; OTel + cancellation tests pending |
 | 7 Evaluation lab | ⬜ TODO | schema table exists |
-| 8 Demos & final validation | ✅ MOSTLY | Demo 1 full pipeline PASSES (codex-generated Go+chi API, host `go build` + `go test` green, honest gate); Demo 2 (multi-provider review) covered by engineering-council; final report pending |
+| 8 Demos & final validation | ✅ DONE | Demo 1 full pipeline PASSES; Demo 2 ≈ multi-provider council; final report at docs/FINAL_REPORT.md |
 
 ## Components built (files)
 - Config: pyproject.toml, docker-compose.yml, Dockerfile, Makefile, .env.example, .gitignore, .dockerignore
