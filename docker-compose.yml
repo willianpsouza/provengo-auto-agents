@@ -48,6 +48,22 @@ services:
     networks: [provengo]
     restart: unless-stopped
 
+  dashboard:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+    container_name: provengo-aa-dashboard
+    environment:
+      API_BASE_URL: http://api:8100
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3100}:3100"
+    depends_on: [api]
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks: [provengo]
+    restart: unless-stopped
+
 volumes:
   pgdata:
     name: provengo-aa-pgdata

@@ -14,9 +14,9 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 | 0 Environment discovery | ✅ DONE | ENVIRONMENT.md; project + git init; full tree; docs |
 | 1 Core foundation | ✅ DONE | built, up, migrated, real inference + checkpoint + restart recovery validated |
 | 2 Multi-provider | 🟡 PARTIAL | gateway + base + Llama done; OpenAI/Anthropic/Google adapters stubbed, deferred (no keys) |
-| 3 Orchestration | 🟡 PARTIAL | registry + single-agent + sequential pipeline + state done; council/parallel/HITL pending |
-| 4 Engineering execution | ⬜ TODO | workspaces/tools/sandbox/MCP |
-| 5 API & dashboard | 🟡 PARTIAL | FastAPI API done (health/ready/providers/models/agents/execute); Next.js dashboard TODO |
+| 3 Orchestration | ✅ MOSTLY | registry (12 agents) + single/sequential + parallel council + consolidation + HITL interrupt/resume + persistence validated; debate/dynamic-decomposition pending |
+| 4 Engineering execution | ✅ MOSTLY | tool registry (fs/git, permissioned/audited) + sandbox runner + workspace/worktree + artifact store (sha256) validated; Go toolchain in sandbox + MCP pending |
+| 5 API & dashboard | ✅ MOSTLY | FastAPI (health/ready/providers/models/agents/executions/execute/council); Next.js dark dashboard live (Overview/Providers/Agents/Executions) on real backend; graph viz + monitor detail pending |
 | 6 Reliability & observability | 🟡 PARTIAL | JSON logging + redaction + benchmark harness done; metrics/tracing/recovery tests pending |
 | 7 Evaluation lab | ⬜ TODO | schema table exists |
 | 8 Demos & final validation | 🟡 PARTIAL | Demo 1 architect slice runnable; full pipeline + Demo 2 pending |
@@ -44,6 +44,22 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 - [x] Restart recovery — `docker compose restart`; 3 checkpoints survived (named volume)
 - [x] API real data — /health /ready /providers /models /agents return live backend state
 - [x] Safety — external telemetry off, paid-API gate (test proves block), secret redaction (test)
+
+## Phase 3-5 validation evidence (2026-12-12)
+- [x] Parallel council — 3 local models (qwen2.5:14b, gemma4, qwen2.5vl:7b) ran concurrently, isolated
+- [x] Consolidation/consensus — structured Agreements/Disagreements/ADR from local model
+- [x] HITL — `interrupt_before` paused at human_approval; injected decision resumed → COMPLETED
+- [x] Executions persisted + served via /api/v1/executions
+- [x] Tool registry — fs/git tools permissioned + audited; path-traversal guard blocks escape
+- [x] Sandbox — allow-listed binary, cwd-confined, timeout; ran python → exit 0
+- [x] Workspace/worktree + artifact store (sha256 + DB row)
+- [x] Dashboard — live Overview/Providers/Agents/Executions on real API (no hardcoded data)
+
+## Known limitations (honest)
+- LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
+- Sandbox lacks Go toolchain (app image is python-slim) → Demo 1 Go compile/test needs a Go sandbox image or host executor.
+- Sandbox is non-root + cwd-confined but has network; hard isolation needs host Docker executor (no DinD by design).
+- MCP adapters not yet implemented.
 
 ## Blockers / pending authorizations
 - External provider keys (OpenAI/Anthropic/Google) — enables Phase 2 real validation + Demo 2.

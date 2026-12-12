@@ -14,9 +14,9 @@ from provengo.observability.logging import configure_logging
 from provengo.settings import get_settings
 
 REQUIREMENT = (
-    "Design and implement a small REST API in Go for managing tasks, using PostgreSQL "
-    "for persistence, Docker Compose, database migrations, OpenAPI documentation and "
-    "automated tests."
+    "Design and implement a small REST API in Go (go-chi/chi router) for managing tasks, "
+    "using PostgreSQL for persistence, Docker Compose, database migrations, OpenAPI "
+    "documentation and automated tests."
 )
 
 

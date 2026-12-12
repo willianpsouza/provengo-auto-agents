@@ -1,0 +1,31 @@
+// Server-side API client. In-container base = compose service name.
+const BASE = process.env.API_BASE_URL || "http://api:8100";
+
+async function get<T>(path: string): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${path} -> ${res.status}`);
+  return res.json() as Promise<T>;
+}
+
+export type Provider = {
+  id: string; kind: string; billing_mode: string;
+  health: { healthy: boolean; detail: string; latency_ms: number | null };
+};
+export type Agent = {
+  id: string; name: string; version: string; enabled: boolean;
+  model: { provider: string; model: string | null; temperature: number };
+};
+export type Execution = {
+  execution_id: string; workflow_id: string; status: string;
+  sensitivity: string; requirement: string; created_at: string; updated_at: string;
+};
+
+export const api = {
+  health: () => get<{ status: string }>("/api/v1/health"),
+  ready: () => get<{ ready: boolean; providers: Record<string, unknown> }>("/api/v1/ready"),
+  providers: () => get<Provider[]>("/api/v1/providers"),
+  models: () => get<Array<{ provider: string; id: string }>>("/api/v1/models"),
+  agents: () => get<Agent[]>("/api/v1/agents"),
+  executions: () => get<Execution[]>("/api/v1/executions?limit=50"),
+  execution: (id: string) => get<Execution & { events: unknown[] }>(`/api/v1/executions/${id}`),
+};

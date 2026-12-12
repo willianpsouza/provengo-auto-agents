@@ -7,6 +7,7 @@ from provengo.engine.orchestration import build_single_agent_workflow, load_regi
 from provengo.engine.state import ExecutionState, new_execution_state
 from provengo.observability.logging import get_logger
 from provengo.persistence.checkpoints import postgres_checkpointer
+from provengo.persistence.repositories import executions as exe_repo
 from provengo.providers.gateway import build_default_gateway
 from provengo.settings import Settings
 
@@ -29,6 +30,9 @@ async def run_single_agent(
     init = new_execution_state(workflow_id, requirement)
     config: dict[str, Any] = {"configurable": {"thread_id": init["execution_id"]}}
 
+    await exe_repo.record_start(settings.database_url, init)
+    await exe_repo.record_event(settings.database_url, init["execution_id"],
+                                "execution.start", agent_id=agent_id, status="RUNNING")
     async with postgres_checkpointer(settings.database_url) as saver:
         app = graph.compile(checkpointer=saver)
         log.info("execution.start", execution_id=init["execution_id"],
@@ -36,4 +40,8 @@ async def run_single_agent(
         final: ExecutionState = await app.ainvoke(init, config=config)
         log.info("execution.complete", execution_id=init["execution_id"],
                  status=final.get("status"))
-        return final
+    final["execution_id"] = init["execution_id"]
+    await exe_repo.record_finish(settings.database_url, final)
+    await exe_repo.record_event(settings.database_url, init["execution_id"],
+                                "execution.complete", status=final.get("status"))
+    return final

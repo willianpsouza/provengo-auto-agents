@@ -12,8 +12,10 @@ from pydantic import BaseModel
 from provengo.engine.execution import run_single_agent
 from provengo.engine.orchestration import load_registry
 from provengo.observability.logging import configure_logging, get_logger
+from provengo.persistence.repositories import executions as exe_repo
 from provengo.providers.gateway import build_default_gateway
 from provengo.settings import get_settings
+from provengo.workflows.engineering_council.run import run_council
 
 log = get_logger("api")
 
@@ -39,6 +41,11 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_settings().allowed_h
 class ExecuteRequest(BaseModel):
     agent_id: str = "architect"
     requirement: str
+
+
+class CouncilRequest(BaseModel):
+    requirement: str
+    auto_approve: bool = True
 
 
 @app.get("/api/v1/health")
@@ -107,3 +114,25 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
         "status": final.get("status"),
         "results": [r.model_dump() for r in final.get("agent_results", [])],
     }
+
+
+@app.post("/api/v1/workflows/engineering-council/execute")
+async def council(body: CouncilRequest) -> dict[str, Any]:
+    s = get_settings()
+    _, result = await run_council(s, body.requirement, auto_approve=body.auto_approve)
+    return result
+
+
+@app.get("/api/v1/executions")
+async def executions(limit: int = 50, offset: int = 0) -> list[dict[str, Any]]:
+    s = get_settings()
+    return await exe_repo.list_executions(s.database_url, limit=limit, offset=offset)
+
+
+@app.get("/api/v1/executions/{execution_id}")
+async def execution_detail(execution_id: str) -> dict[str, Any]:
+    s = get_settings()
+    exe = await exe_repo.get_execution(s.database_url, execution_id)
+    if exe is None:
+        raise HTTPException(status_code=404, detail="execution not found")
+    return exe

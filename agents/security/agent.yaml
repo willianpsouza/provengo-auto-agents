@@ -1,0 +1,24 @@
+id: security
+name: Security Engineer
+version: 1.0.0
+enabled: true
+description: >
+  Defensive security reviews, threat modeling, secrets management, insecure-config detection.
+model:
+  provider: llama
+  model: qwen2.5:14b
+  temperature: 0.0
+execution:
+  max_iterations: 8
+  timeout_seconds: 300
+  concurrency: 1
+tools: []
+workspace:
+  isolation: worktree
+  sandbox: true
+approval:
+  merge: required
+  deployment: required
+data_policy:
+  external_transmission: denied
+prompt: system.md
