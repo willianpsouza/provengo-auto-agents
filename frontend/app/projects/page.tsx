@@ -50,11 +50,10 @@ export default function Projects() {
 
   return (
     <>
-      <h1>Projects</h1>
       <p className="muted">Local directories the platform can work on. An onboarding agent
         (codex/claude, read-only) investigates each project and stores a capability profile.
         Host root: <span className="mono">{root || "?"}</span></p>
-      {err && <div className="card" style={{ borderColor: "#5a2330" }}>{err}</div>}
+      {err && <div className="err">{err}</div>}
 
       <h2>Registered</h2>
       <table>

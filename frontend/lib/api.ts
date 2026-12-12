@@ -39,6 +39,7 @@ export const api = {
   workflows: () => get<WorkflowGraph[]>("/api/v1/workflows"),
   artifact: (id: string) => get<Artifact & { content: string }>(`/api/v1/artifacts/${id}`),
   evaluations: () => get<{ aggregate: EvalRow[] }>("/api/v1/evaluations"),
+  projects: () => get<Project[]>("/api/v1/projects"),
 };
 
 export type EvalRow = {

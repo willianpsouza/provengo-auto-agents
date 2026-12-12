@@ -8,7 +8,6 @@ export default async function Agents() {
     const agents = await api.agents();
     return (
       <>
-        <h1>Agent Registry</h1>
         <table>
           <thead><tr><th>ID</th><th>Name</th><th>Version</th><th>Provider</th><th>Model</th><th>Temp</th><th>Status</th></tr></thead>
           <tbody>

@@ -38,11 +38,11 @@ export default function Live() {
 
   return (
     <>
-      <h1>Live Activity{" "}
+      <div style={{ marginBottom: 14 }}>
         <span className={`badge ${connected ? "b-ok" : "b-bad"}`} style={{ fontSize: 12 }}>
           {connected ? "streaming" : "disconnected"}
         </span>
-      </h1>
+      </div>
       <p className="muted">Real-time feed of what agents are doing across all executions.
         Run <span className="mono">make council</span> or <span className="mono">make demo</span> and watch it fill.</p>
       <table>

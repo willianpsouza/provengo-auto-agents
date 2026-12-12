@@ -11,7 +11,6 @@ export default async function Evaluations() {
 
     return (
       <>
-        <h1>Evaluation Lab</h1>
         <p className="muted">Equal task, multiple providers, deterministic grading (compile +
           test for code; schema validation for structured). Preferred provider per category is
           ranked by measured correctness then latency — no hardcoded rankings.</p>

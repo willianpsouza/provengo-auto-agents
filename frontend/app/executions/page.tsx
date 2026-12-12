@@ -8,7 +8,6 @@ export default async function Executions() {
     const execs = await api.executions();
     return (
       <>
-        <h1>Executions</h1>
         <table>
           <thead><tr><th>Execution</th><th>Workflow</th><th>Status</th><th>Sensitivity</th><th>Requirement</th><th>Updated</th></tr></thead>
           <tbody>

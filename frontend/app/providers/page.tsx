@@ -8,7 +8,6 @@ export default async function Providers() {
     const providers = await api.providers();
     return (
       <>
-        <h1>Providers</h1>
         <table>
           <thead><tr><th>ID</th><th>Kind</th><th>Billing</th><th>Health</th><th>Latency</th><th>Detail</th></tr></thead>
           <tbody>

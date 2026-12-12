@@ -4,8 +4,9 @@ export const dynamic = "force-dynamic";
 
 export default async function Overview() {
   try {
-    const [providers, agents, execs, models] = await Promise.all([
+    const [providers, agents, execs, models, projects] = await Promise.all([
       api.providers(), api.agents(), api.executions(), api.models(),
+      api.projects().catch(() => []),
     ]);
     const healthy = providers.filter((p) => p.health.healthy).length;
     const done = execs.filter((e) => e.status === "COMPLETED").length;
@@ -22,12 +23,31 @@ export default async function Overview() {
     ];
     return (
       <>
-        <h1>Overview</h1>
         <div className="grid">
           {cards.map(([k, v]) => (
             <div className="card" key={k}><div className="k">{k}</div><div className="v">{v}</div></div>
           ))}
         </div>
+
+        <h2>Projects <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— local working directories</span></h2>
+        <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
+          {projects.map((p) => (
+            <a className="card proj-card" key={p.id} href={`/projects/${p.id}`}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</span>
+                <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>
+              </div>
+              <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                {(p.languages?.length ? p.languages.join(" · ") : "not onboarded")}
+                {p.frameworks?.length ? ` · ${p.frameworks.join(" · ")}` : ""}
+              </div>
+            </a>
+          ))}
+          {projects.length === 0 && (
+            <div className="card muted">No projects yet. <a href="/projects">Register one →</a></div>
+          )}
+        </div>
+
         <h2>Recent executions</h2>
         <table>
           <thead><tr><th>Workflow</th><th>Status</th><th>Requirement</th><th>When</th></tr></thead>

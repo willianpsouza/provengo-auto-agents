@@ -23,15 +23,15 @@ function layout(g: WorkflowGraph) {
 function Graph({ g }: { g: WorkflowGraph }) {
   const { pos, w, h } = layout(g);
   return (
-    <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ background: "#0b0e14", borderRadius: 10, border: "1px solid #232c3d" }}>
+    <svg width="100%" viewBox={`0 0 ${w} ${h}`} style={{ background: "#0b1120", borderRadius: 12, border: "1px solid rgba(100,116,139,0.22)" }}>
       {g.edges.map(([a, b], i) => {
         const p = pos[a], q = pos[b];
         return <line key={i} x1={p.x + 56} y1={p.y + 14} x2={q.x} y2={q.y + 14}
-          stroke="#3a4a63" strokeWidth={1.5} markerEnd="url(#arrow)" />;
+          stroke="#475569" strokeWidth={1.5} markerEnd="url(#arrow)" />;
       })}
       <defs>
         <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
-          <path d="M0,0 L7,3 L0,6 Z" fill="#3a4a63" />
+          <path d="M0,0 L7,3 L0,6 Z" fill="#475569" />
         </marker>
       </defs>
       {g.nodes.map((n) => {
@@ -40,8 +40,9 @@ function Graph({ g }: { g: WorkflowGraph }) {
         return (
           <g key={n}>
             <rect x={p.x} y={p.y} width={112} height={28} rx={8}
-              fill={accent ? "#1a2130" : "#131824"} stroke="#4f8cff" strokeWidth={accent ? 1.5 : 1} />
-            <text x={p.x + 56} y={p.y + 18} textAnchor="middle" fontSize={12} fill="#e6edf3">{n}</text>
+              fill={accent ? "rgba(16,185,129,0.14)" : "#1e293b"}
+              stroke={accent ? "#34d399" : "#475569"} strokeWidth={accent ? 1.5 : 1} />
+            <text x={p.x + 56} y={p.y + 18} textAnchor="middle" fontSize={12} fill="#f1f5f9">{n}</text>
           </g>
         );
       })}
@@ -54,7 +55,6 @@ export default async function Workflows() {
     const wfs = await api.workflows();
     return (
       <>
-        <h1>Workflow Explorer</h1>
         {wfs.map((g) => (
           <div key={g.id} style={{ marginBottom: 28 }}>
             <h2 style={{ marginBottom: 8 }}>{g.id}</h2>
