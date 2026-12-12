@@ -195,6 +195,39 @@ def add_rotten(tree: dict[str, Any], face: str, description: str, origin: str,
     return tree
 
 
+def apply_coverage(tree: dict[str, Any], coverage_pct: float,
+                   face: str = "TESTS", origin: str = "coverage-report") -> dict[str, Any]:
+    """Wire a MEASURED line-coverage % into the tree as evidence on the TESTS face.
+
+    Coverage becomes one healthy fruit (weight = fraction) balanced by one rotten atom
+    (weight = uncovered fraction), so branch_health(TESTS) == the coverage fraction — the
+    measured-health signal the heuristic seed lacked. Idempotent: re-applying replaces the
+    prior coverage-derived atoms instead of stacking them.
+    """
+    frac = max(0.0, min(1.0, float(coverage_pct) / 100.0))
+    face = face.upper()
+    hf = tree.setdefault("healthy_fruits", {}).setdefault("items", [])
+    rf = tree.setdefault("rotten_fruits", {}).setdefault("items", [])
+    tree["healthy_fruits"]["items"] = [f for f in hf if f.get("origin") != origin]
+    tree["rotten_fruits"]["items"] = [r for r in rf if r.get("discovered") != origin]
+    faces = {b["face"] for b in tree.setdefault("branches", {}).setdefault("items", [])}
+    if face not in faces:
+        tree["branches"]["items"].append({"id": f"B-{face}", "face": face, "health": 0.50,
+                                          "fruit_count": 0, "rotten_count": 0, "assessment": ""})
+    if frac > 0:
+        add_fruit(tree, face, f"Line coverage {coverage_pct:.1f}%", origin=origin,
+                  weight=round(frac, 4), quality=1.0, resilience=1.0)
+    gap = round(1.0 - frac, 4)
+    if gap > 0:
+        add_rotten(tree, face, f"Uncovered lines ({gap * 100:.1f}%)", origin=origin,
+                   severity="medium", weight=gap)
+    for b in tree["branches"]["items"]:
+        if b["face"] == face:
+            b["assessment"] = f"line coverage {coverage_pct:.1f}%"
+    tree.setdefault("coverage", {})["line_pct"] = round(float(coverage_pct), 1)
+    return recompute(tree)
+
+
 def recompute(tree: dict[str, Any]) -> dict[str, Any]:
     """Recompute every branch's health + the growth block + the by_face summary."""
     by_face: dict[str, float] = {}

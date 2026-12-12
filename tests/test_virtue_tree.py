@@ -106,3 +106,36 @@ def test_import_external_derives_steps_from_phase_note():
     raw = {"growth_state": {"phase_note": "48 steps"}, "healthy_fruits": {"items": []}}
     tree = vt.import_external(raw)
     assert tree["growth"]["total_steps"] == 48
+
+
+def _tests_branch(tree):
+    return next(b for b in tree["branches"]["items"] if b["face"] == "TESTS")
+
+
+def test_apply_coverage_sets_tests_branch_health_to_fraction():
+    tree = vt.init_from_faces(["TESTS", "BACKEND"])
+    tree = vt.apply_coverage(tree, 30.1)
+    assert _tests_branch(tree)["health"] == 0.301
+    assert tree["coverage"]["line_pct"] == 30.1
+    # other faces untouched
+    backend = next(b for b in tree["branches"]["items"] if b["face"] == "BACKEND")
+    assert backend["health"] == 0.50
+
+
+def test_apply_coverage_is_idempotent():
+    tree = vt.init_from_faces(["TESTS"])
+    tree = vt.apply_coverage(tree, 30.0)
+    tree = vt.apply_coverage(tree, 72.0)  # re-apply replaces, not stacks
+    hf, rf = tree["healthy_fruits"]["items"], tree["rotten_fruits"]["items"]
+    cov_fruits = [f for f in hf if f.get("origin") == "coverage-report"]
+    cov_rot = [r for r in rf if r.get("discovered") == "coverage-report"]
+    assert len(cov_fruits) == 1 and len(cov_rot) == 1
+    assert _tests_branch(tree)["health"] == 0.72
+
+
+def test_apply_coverage_full_has_no_drain():
+    tree = vt.init_from_faces(["TESTS"])
+    tree = vt.apply_coverage(tree, 100.0)
+    assert _tests_branch(tree)["health"] == 1.0
+    rf = tree["rotten_fruits"]["items"]
+    assert [r for r in rf if r.get("discovered") == "coverage-report"] == []

@@ -457,6 +457,42 @@ async def import_virtue_tree(project_id: str, body: dict[str, Any]) -> dict[str,
             "season": tree["growth"]["current_season"], "phase": tree["growth"]["phase"]}
 
 
+class ApplyCoverageRequest(BaseModel):
+    coverage_pct: float | None = None
+
+
+@app.post("/api/v1/projects/{project_id}/virtue-tree/apply-coverage")
+async def apply_coverage_to_tree(
+    project_id: str, body: ApplyCoverageRequest | None = None,
+) -> dict[str, Any]:
+    """Wire measured line coverage into the project's tree (TESTS face). Reads the investigator's
+    committed-coverage fact unless coverage_pct is supplied. Seeds a tree from the profile if
+    none exists yet."""
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    pct = body.coverage_pct if body and body.coverage_pct is not None else None
+    if pct is None:
+        facts = await fact_repo.facts_for_name(s.database_url, proj["path"])
+        pct = ((facts.get("tests") or {}).get("tests") or {}).get("coverage_pct")
+    if pct is None:
+        raise HTTPException(
+            status_code=422,
+            detail="no coverage available — commit a coverage report or pass coverage_pct")
+    tree = await vt_repo.get_tree(s.database_url, project_id)
+    if tree is None:
+        faces, roots = vt.faces_and_roots({
+            "languages": proj.get("languages") or [], "frameworks": proj.get("frameworks") or [],
+            "build_cmd": proj.get("build_cmd"), "summary": proj.get("summary") or ""})
+        tree = vt.init_from_faces(faces, roots)
+    tree = vt.apply_coverage(tree, float(pct))
+    await vt_repo.upsert_tree(s.database_url, project_id, tree)
+    tb = next((b for b in tree["branches"]["items"] if b["face"] == "TESTS"), None)
+    return {"ok": True, "coverage_pct": round(float(pct), 1),
+            "tests_branch_health": tb["health"] if tb else None}
+
+
 @app.get("/api/v1/projects/{project_id}/virtue-tree/entry")
 async def project_entry_assessment(project_id: str, face: str = "BACKEND") -> dict[str, Any]:
     """Princípio Zero: health-at-entry for a face (risk + recommended action)."""
