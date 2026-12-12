@@ -10,6 +10,7 @@ const nav = [
   ["/", "Overview"],
   ["/providers", "Providers"],
   ["/agents", "Agents"],
+  ["/workflows", "Workflows"],
   ["/executions", "Executions"],
 ];
 

@@ -59,6 +59,19 @@ async def run_council(
 
     final["execution_id"] = init["execution_id"]
     await exe_repo.record_finish(settings.database_url, final)
+
+    # Persist participant + consolidation outputs as artifacts for the dashboard council view.
+    from provengo.tools.artifacts import ArtifactStore
+    store = ArtifactStore(settings.database_url)
+    for r in final.get("agent_results", []):
+        role = (r.structured or {}).get("role")
+        if role == "participant":
+            await store.put(init["execution_id"], f"participant:{r.structured['label']}",
+                            f"{r.structured['label']}.md",
+                            f"# {r.structured['label']} ({r.model_id})\n\n{r.output}")
+        elif role == "consolidation":
+            await store.put(init["execution_id"], "consolidation",
+                            "consolidation.md", r.output)
     return final, council_result_json(final)
 
 

@@ -20,6 +20,14 @@ export type Execution = {
   sensitivity: string; requirement: string; created_at: string; updated_at: string;
 };
 
+export type WorkflowGraph = { id: string; nodes: string[]; edges: [string, string][] };
+export type Artifact = { id: string; kind: string; path: string; sha256: string; created_at: string };
+export type Event = {
+  ts: string; event_type: string; agent_id: string | null;
+  provider_id: string | null; model_id: string | null; status: string | null;
+};
+export type ExecutionDetail = Execution & { events: Event[]; artifacts: Artifact[] };
+
 export const api = {
   health: () => get<{ status: string }>("/api/v1/health"),
   ready: () => get<{ ready: boolean; providers: Record<string, unknown> }>("/api/v1/ready"),
@@ -27,5 +35,7 @@ export const api = {
   models: () => get<Array<{ provider: string; id: string }>>("/api/v1/models"),
   agents: () => get<Agent[]>("/api/v1/agents"),
   executions: () => get<Execution[]>("/api/v1/executions?limit=50"),
-  execution: (id: string) => get<Execution & { events: unknown[] }>(`/api/v1/executions/${id}`),
+  execution: (id: string) => get<ExecutionDetail>(`/api/v1/executions/${id}`),
+  workflows: () => get<WorkflowGraph[]>("/api/v1/workflows"),
+  artifact: (id: string) => get<Artifact & { content: string }>(`/api/v1/artifacts/${id}`),
 };

@@ -76,4 +76,20 @@ async def get_execution(database_url: str, execution_id: str) -> dict | None:
         )
         evcols = [d.name for d in ev.description]
         exe["events"] = [dict(zip(evcols, r, strict=True)) for r in await ev.fetchall()]
+        art = await conn.execute(
+            "SELECT id, kind, path, sha256, created_at FROM artifacts "
+            "WHERE execution_id=%s ORDER BY created_at", (execution_id,),
+        )
+        acols = [d.name for d in art.description]
+        exe["artifacts"] = [dict(zip(acols, r, strict=True)) for r in await art.fetchall()]
     return exe
+
+
+async def get_artifact_meta(database_url: str, artifact_id: str) -> dict | None:
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "SELECT id, kind, path, sha256 FROM artifacts WHERE id=%s", (artifact_id,),
+        )
+        row = await cur.fetchone()
+        cols = [d.name for d in cur.description]
+    return dict(zip(cols, row, strict=True)) if row else None

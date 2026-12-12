@@ -14,7 +14,7 @@ export default async function Executions() {
           <tbody>
             {execs.map((e) => (
               <tr key={e.execution_id}>
-                <td className="mono">{e.execution_id.slice(0, 8)}</td>
+                <td className="mono"><a href={`/executions/${e.execution_id}`}>{e.execution_id.slice(0, 8)}</a></td>
                 <td className="mono">{e.workflow_id}</td>
                 <td><StatusBadge s={e.status} /></td>
                 <td className="muted">{e.sensitivity}</td>

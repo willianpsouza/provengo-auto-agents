@@ -166,3 +166,41 @@ async def execution_detail(execution_id: str) -> dict[str, Any]:
     if exe is None:
         raise HTTPException(status_code=404, detail="execution not found")
     return exe
+
+
+@app.get("/api/v1/artifacts/{artifact_id}")
+async def artifact_content(artifact_id: str) -> dict[str, Any]:
+    from pathlib import Path
+
+    s = get_settings()
+    meta = await exe_repo.get_artifact_meta(s.database_url, artifact_id)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="artifact not found")
+    # Confine reads to the artifact store root.
+    root = Path("/app/artifacts").resolve()
+    p = Path(meta["path"]).resolve()
+    if not (root in p.parents):
+        raise HTTPException(status_code=403, detail="artifact path outside store")
+    content = p.read_text(errors="replace")[:100000] if p.is_file() else ""
+    return {**meta, "content": content}
+
+
+@app.get("/api/v1/workflows")
+async def workflows() -> list[dict[str, Any]]:
+    """Static workflow catalogue + graph topology (nodes/edges) for the dashboard."""
+    return [
+        {"id": "single-agent", "nodes": ["start", "agent", "end"],
+         "edges": [["start", "agent"], ["agent", "end"]]},
+        {"id": "engineering-council",
+         "nodes": ["start", "llama", "codex", "anthropic", "consolidate",
+                   "human_approval", "end"],
+         "edges": [["start", "llama"], ["start", "codex"], ["start", "anthropic"],
+                   ["llama", "consolidate"], ["codex", "consolidate"],
+                   ["anthropic", "consolidate"], ["consolidate", "human_approval"],
+                   ["human_approval", "end"]]},
+        {"id": "software-engineering-pipeline",
+         "nodes": ["start", "spec", "codegen", "build", "test", "fix?", "gate", "end"],
+         "edges": [["start", "spec"], ["spec", "codegen"], ["codegen", "build"],
+                   ["build", "test"], ["test", "fix?"], ["fix?", "codegen"],
+                   ["fix?", "gate"], ["gate", "end"]]},
+    ]
