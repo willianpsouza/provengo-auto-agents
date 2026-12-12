@@ -41,11 +41,44 @@ class _BridgeClient:
             r.raise_for_status()
             return r.json()
 
-    async def sandbox(self, argv: list[str], workspace: str, timeout: int = 300) -> dict:
+    async def sandbox(self, argv: list[str], workspace: str,
+                      timeout: int = 300) -> dict:  # noqa: ASYNC109
         async with httpx.AsyncClient(timeout=timeout + 15) as c:
             r = await c.post(f"{self.base_url}/sandbox",
                              json={"argv": argv, "workspace": workspace, "timeout": timeout},
                              headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            r.raise_for_status()
+            return r.json()
+
+    async def list_projects(self) -> dict:
+        async with httpx.AsyncClient(timeout=10.0) as c:
+            r = await c.get(f"{self.base_url}/projects",
+                            headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            r.raise_for_status()
+            return r.json()
+
+    async def scan_project(self, project: str) -> dict:
+        async with httpx.AsyncClient(timeout=30.0) as c:
+            r = await c.post(f"{self.base_url}/project/scan", json={"project": project},
+                             headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            r.raise_for_status()
+            return r.json()
+
+    async def run_on_project(self, runtime: str, prompt: str, project: str,
+                             timeout: int = 420) -> dict:  # noqa: ASYNC109
+        """Run codex/claude read-only with cwd = the project (onboarding, review)."""
+        async with httpx.AsyncClient(timeout=timeout + 15) as c:
+            r = await c.post(
+                f"{self.base_url}/run",
+                json={"runtime": runtime, "prompt": prompt, "project": project,
+                      "timeout": timeout},
+                headers={"X-Bridge-Token": self.token})
             if r.status_code == 401:
                 raise PermissionError("agent-bridge rejected token")
             r.raise_for_status()

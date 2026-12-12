@@ -1,13 +1,11 @@
 """FastAPI management API (§21). Localhost-bound, anti-DNS-rebind, structured errors."""
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
-from collections.abc import AsyncIterator
-from typing import Any
-
 import asyncio
 import json as _json
-from collections.abc import AsyncIterator as _AsyncIterator
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,12 +13,12 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
-from provengo.observability import metrics
-
 from provengo.engine.execution import run_single_agent
 from provengo.engine.orchestration import load_registry
+from provengo.observability import metrics
 from provengo.observability.logging import configure_logging, get_logger
 from provengo.persistence.repositories import executions as exe_repo
+from provengo.persistence.repositories import projects as proj_repo
 from provengo.providers.gateway import build_default_gateway
 from provengo.settings import get_settings
 from provengo.workflows.engineering_council.run import run_council
@@ -45,7 +43,8 @@ app = FastAPI(
     description="Local Multi-Provider AI Agent Orchestration Platform",
     lifespan=lifespan,
 )
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=get_settings().allowed_hosts + ["*.localhost"])
+app.add_middleware(TrustedHostMiddleware,
+                   allowed_hosts=get_settings().allowed_hosts + ["*.localhost"])
 # Dashboard (localhost:3100) is a separate origin; allow it to read the live SSE stream.
 app.add_middleware(
     CORSMiddleware,
@@ -58,11 +57,19 @@ app.add_middleware(
 class ExecuteRequest(BaseModel):
     agent_id: str = "architect"
     requirement: str
+    project_id: str | None = None
 
 
 class CouncilRequest(BaseModel):
     requirement: str
     auto_approve: bool = True
+    project_id: str | None = None
+
+
+async def _tag_project(execution_id: str | None, project_id: str | None) -> None:
+    if execution_id and project_id:
+        await exe_repo.set_execution_project(get_settings().database_url,
+                                             execution_id, project_id)
 
 
 @app.get("/api/v1/health")
@@ -127,9 +134,12 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
     # Reserved multi-step workflows (this dynamic route would otherwise shadow them).
     if workflow_id == "software-engineering-pipeline":
         from provengo.workflows.software_engineering.pipeline import run_software_pipeline
-        return await run_software_pipeline(s, body.requirement)
+        result = await run_software_pipeline(s, body.requirement)
+        await _tag_project(result.get("execution_id"), body.project_id)
+        return result
     if workflow_id == "engineering-council":
         _, result = await run_council(s, body.requirement, auto_approve=True)
+        await _tag_project(result.get("execution_id"), body.project_id)
         return result
     try:
         final = await run_single_agent(
@@ -139,6 +149,7 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"agent not found: {exc}") from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    await _tag_project(final.get("execution_id"), body.project_id)
     return {
         "execution_id": final.get("execution_id"),
         "status": final.get("status"),
@@ -150,12 +161,14 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
 async def council(body: CouncilRequest) -> dict[str, Any]:
     s = get_settings()
     _, result = await run_council(s, body.requirement, auto_approve=body.auto_approve)
+    await _tag_project(result.get("execution_id"), body.project_id)
     return result
 
 
 class PipelineRequest(BaseModel):
     requirement: str
     workspace: str = "task-api"
+    project_id: str | None = None
 
 
 @app.post("/api/v1/workflows/software-engineering-pipeline/execute")
@@ -163,7 +176,9 @@ async def software_pipeline(body: PipelineRequest) -> dict[str, Any]:
     from provengo.workflows.software_engineering.pipeline import run_software_pipeline
 
     s = get_settings()
-    return await run_software_pipeline(s, body.requirement, workspace=body.workspace)
+    result = await run_software_pipeline(s, body.requirement, workspace=body.workspace)
+    await _tag_project(result.get("execution_id"), body.project_id)
+    return result
 
 
 @app.get("/api/v1/executions")
@@ -190,11 +205,11 @@ async def artifact_content(artifact_id: str) -> dict[str, Any]:
     if meta is None:
         raise HTTPException(status_code=404, detail="artifact not found")
     # Confine reads to the artifact store root.
-    root = Path("/app/artifacts").resolve()
-    p = Path(meta["path"]).resolve()
-    if not (root in p.parents):
+    root = Path("/app/artifacts").resolve()  # noqa: ASYNC240
+    p = Path(meta["path"]).resolve()  # noqa: ASYNC240
+    if root not in p.parents:
         raise HTTPException(status_code=403, detail="artifact path outside store")
-    content = p.read_text(errors="replace")[:100000] if p.is_file() else ""
+    content = p.read_text(errors="replace")[:100000] if p.is_file() else ""  # noqa: ASYNC240
     return {**meta, "content": content}
 
 
@@ -203,7 +218,7 @@ async def stream_events(request: Request) -> EventSourceResponse:
     """Server-Sent Events: live global activity feed (§21, §22). Tails execution_events."""
     s = get_settings()
 
-    async def gen() -> _AsyncIterator[dict[str, str]]:
+    async def gen() -> AsyncIterator[dict[str, str]]:
         last = await exe_repo.max_event_id(s.database_url)
         while True:
             if await request.is_disconnected():
@@ -215,6 +230,56 @@ async def stream_events(request: Request) -> EventSourceResponse:
             await asyncio.sleep(1.0)
 
     return EventSourceResponse(gen())
+
+
+class RegisterProjectRequest(BaseModel):
+    path: str                      # directory name relative to the bridge PROJECTS_ROOT
+    name: str | None = None
+
+
+class OnboardRequest(BaseModel):
+    runtime: str = "codex"         # codex | claude
+
+
+@app.get("/api/v1/projects/candidates")
+async def project_candidates() -> dict[str, Any]:
+    from provengo import projects as projects_mod
+    try:
+        return await projects_mod.candidates(get_settings())
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
+
+
+@app.get("/api/v1/projects")
+async def list_projects_route() -> list[dict[str, Any]]:
+    return await proj_repo.list_projects(get_settings().database_url)
+
+
+@app.post("/api/v1/projects")
+async def register_project(body: RegisterProjectRequest) -> dict[str, Any]:
+    name = body.name or body.path.rstrip("/").split("/")[-1]
+    return await proj_repo.create_project(get_settings().database_url, name, body.path)
+
+
+@app.get("/api/v1/projects/{project_id}")
+async def project_detail(project_id: str) -> dict[str, Any]:
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    proj["runs"] = await exe_repo.list_project_executions(s.database_url, project_id)
+    return proj
+
+
+@app.post("/api/v1/projects/{project_id}/onboard")
+async def onboard_project(project_id: str, body: OnboardRequest) -> dict[str, Any]:
+    from provengo import projects as projects_mod
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    return await projects_mod.onboard(s, project_id, proj["path"], runtime=body.runtime)
 
 
 class EvalRequest(BaseModel):

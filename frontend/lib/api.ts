@@ -45,3 +45,18 @@ export type EvalRow = {
   task_category: string; provider_id: string; runs: number;
   correctness_rate: number | null; avg_latency_ms: number | null;
 };
+
+export type Project = {
+  id: string; name: string; path: string; status: string;
+  languages: string[]; frameworks: string[]; build_cmd: string | null;
+  test_cmd: string | null; entrypoints: string[]; summary: string | null;
+  onboarded_by: string | null; onboarded_at: string | null;
+};
+export type ProjectDetail = Project & {
+  profile: Record<string, unknown>;
+  runs: { execution_id: string; workflow_id: string; status: string; requirement: string; created_at: string }[];
+};
+export type Candidate = { name: string; markers: string[] };
+
+// Browser-reachable base for client-side actions (host-mapped port).
+export const API_BROWSER = process.env.NEXT_PUBLIC_API_BASE || "http://127.0.0.1:8100";

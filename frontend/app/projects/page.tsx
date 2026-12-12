@@ -1,0 +1,104 @@
+"use client";
+import { useEffect, useState } from "react";
+import { API_BROWSER, type Project, type Candidate } from "@/lib/api";
+
+export default function Projects() {
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [root, setRoot] = useState("");
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState<string>("");
+
+  async function load() {
+    try {
+      const p = await fetch(`${API_BROWSER}/api/v1/projects`).then((r) => r.json());
+      setProjects(p);
+    } catch (e) { setErr(String(e)); }
+    try {
+      const c = await fetch(`${API_BROWSER}/api/v1/projects/candidates`).then((r) => r.json());
+      setRoot(c.root || "");
+      setCandidates(c.projects || []);
+    } catch {
+      setErr("agent-bridge indisponível — candidatos do host precisam do bridge (make agent-bridge).");
+    }
+  }
+  useEffect(() => { load(); }, []);
+
+  const registeredPaths = new Set(projects.map((p) => p.path));
+
+  async function register(path: string) {
+    setBusy(path);
+    await fetch(`${API_BROWSER}/api/v1/projects`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path }),
+    });
+    setBusy(""); load();
+  }
+  async function onboard(id: string, runtime: string) {
+    setBusy(id);
+    await fetch(`${API_BROWSER}/api/v1/projects/${id}/onboard`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ runtime }),
+    });
+    setBusy(""); load();
+  }
+
+  function badge(s: string) {
+    return s === "onboarded" ? "b-ok" : s === "error" ? "b-bad" :
+      s === "onboarding" ? "b-warn" : "b-run";
+  }
+
+  return (
+    <>
+      <h1>Projects</h1>
+      <p className="muted">Local directories the platform can work on. An onboarding agent
+        (codex/claude, read-only) investigates each project and stores a capability profile.
+        Host root: <span className="mono">{root || "?"}</span></p>
+      {err && <div className="card" style={{ borderColor: "#5a2330" }}>{err}</div>}
+
+      <h2>Registered</h2>
+      <table>
+        <thead><tr><th>Name</th><th>Status</th><th>Languages</th><th>Onboarded by</th><th></th></tr></thead>
+        <tbody>
+          {projects.map((p) => (
+            <tr key={p.id}>
+              <td className="mono"><a href={`/projects/${p.id}`}>{p.name}</a></td>
+              <td><span className={`badge ${badge(p.status)}`}>{p.status}</span></td>
+              <td className="muted">{p.languages?.join(", ") || "—"}</td>
+              <td className="muted">{p.onboarded_by || "—"}</td>
+              <td>
+                <button className="btn" disabled={busy === p.id}
+                  onClick={() => onboard(p.id, "codex")}>
+                  {busy === p.id ? "onboarding…" : p.status === "onboarded" ? "re-onboard (codex)" : "onboard (codex)"}
+                </button>
+              </td>
+            </tr>
+          ))}
+          {projects.length === 0 && <tr><td colSpan={5} className="muted">Nenhum projeto registrado.</td></tr>}
+        </tbody>
+      </table>
+
+      <h2>Candidates on host</h2>
+      <table>
+        <thead><tr><th>Directory</th><th>Markers</th><th></th></tr></thead>
+        <tbody>
+          {candidates.map((c) => (
+            <tr key={c.name}>
+              <td className="mono">{c.name}</td>
+              <td className="muted">{c.markers.join(" · ") || "—"}</td>
+              <td>
+                {registeredPaths.has(c.name)
+                  ? <span className="muted">registered</span>
+                  : <button className="btn" disabled={busy === c.name}
+                      onClick={() => register(c.name)}>
+                      {busy === c.name ? "…" : "register"}
+                    </button>}
+              </td>
+            </tr>
+          ))}
+          {candidates.length === 0 && <tr><td colSpan={3} className="muted">—</td></tr>}
+        </tbody>
+      </table>
+    </>
+  );
+}

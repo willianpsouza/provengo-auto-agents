@@ -1,0 +1,79 @@
+"""Project registry persistence (Projects feature). Async psycopg."""
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+import psycopg
+from psycopg.types.json import Jsonb
+
+
+async def _conn(database_url: str) -> psycopg.AsyncConnection:
+    return await psycopg.AsyncConnection.connect(database_url, autocommit=True)
+
+
+async def create_project(database_url: str, name: str, path: str) -> dict:
+    pid = str(uuid.uuid4())
+    async with await _conn(database_url) as conn:
+        await conn.execute(
+            "INSERT INTO projects (id, name, path, status) VALUES (%s,%s,%s,'registered') "
+            "ON CONFLICT (path) DO NOTHING",
+            (pid, name, path),
+        )
+        cur = await conn.execute(
+            "SELECT id, name, path, status FROM projects WHERE path=%s", (path,))
+        row = await cur.fetchone()
+        cols = [d.name for d in cur.description]
+    return dict(zip(cols, row, strict=True))
+
+
+_SELECT = (
+    "id, name, path, status, languages, frameworks, build_cmd, test_cmd, entrypoints, "
+    "summary, onboarded_by, onboarded_at, created_at, updated_at"
+)
+
+
+async def list_projects(database_url: str) -> list[dict]:
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            f"SELECT {_SELECT} FROM projects ORDER BY created_at DESC")  # noqa: S608
+        rows = await cur.fetchall()
+        cols = [d.name for d in cur.description]
+    return [dict(zip(cols, r, strict=True)) for r in rows]
+
+
+async def get_project(database_url: str, project_id: str) -> dict | None:
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            f"SELECT {_SELECT}, profile FROM projects WHERE id=%s", (project_id,))  # noqa: S608
+        row = await cur.fetchone()
+        cols = [d.name for d in cur.description]
+    return dict(zip(cols, row, strict=True)) if row else None
+
+
+async def set_status(database_url: str, project_id: str, status: str) -> None:
+    async with await _conn(database_url) as conn:
+        await conn.execute(
+            "UPDATE projects SET status=%s, updated_at=now() WHERE id=%s",
+            (status, project_id))
+
+
+async def save_onboarding(database_url: str, project_id: str, profile: dict[str, Any],
+                          onboarded_by: str) -> None:
+    async with await _conn(database_url) as conn:
+        await conn.execute(
+            "UPDATE projects SET status='onboarded', languages=%s, frameworks=%s, "
+            "build_cmd=%s, test_cmd=%s, entrypoints=%s, summary=%s, profile=%s, "
+            "onboarded_by=%s, onboarded_at=now(), updated_at=now() WHERE id=%s",
+            (
+                list(profile.get("languages") or []),
+                list(profile.get("frameworks") or []),
+                profile.get("build_cmd"),
+                profile.get("test_cmd"),
+                list(profile.get("entrypoints") or []),
+                profile.get("summary"),
+                Jsonb(profile),
+                onboarded_by,
+                project_id,
+            ),
+        )

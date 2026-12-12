@@ -33,8 +33,15 @@ CLAUDE = os.environ.get("CLAUDE_CLI_PATH") or shutil.which("claude") or ""
 GO = os.environ.get("GO_PATH") or shutil.which("go") or ""
 # Host path that maps to the container's /app/workspaces (bind mount).
 WORKSPACES = os.path.abspath(os.environ.get("AGENT_BRIDGE_WORKSPACES", "./workspaces"))
+# Root under which local projects may be registered/scanned/onboarded (confined).
+PROJECTS_ROOT = os.path.abspath(
+    os.environ.get("AGENT_BRIDGE_PROJECTS", os.path.expanduser("~/Programas")))
 # Build/test tools allowed through /sandbox (no arbitrary host exec).
 _SANDBOX_BINARIES = {"go", "gofmt"}
+# Marker files that identify a project's language/build/test (scan, no LLM).
+_MARKERS = ("go.mod", "package.json", "pyproject.toml", "requirements.txt", "Cargo.toml",
+            "pom.xml", "build.gradle", "Makefile", "Dockerfile", "docker-compose.yml",
+            "README.md", "README", ".git")
 
 
 def _ws_dir(name: str) -> str:
@@ -45,16 +52,65 @@ def _ws_dir(name: str) -> str:
     return p
 
 
+def _proj_dir(name: str) -> str:
+    """Resolve a project path confined to PROJECTS_ROOT (read-only use)."""
+    p = os.path.abspath(os.path.join(PROJECTS_ROOT, name or ""))
+    if not (p == PROJECTS_ROOT or p.startswith(PROJECTS_ROOT + os.sep)):
+        raise ValueError("project escapes root")
+    if not os.path.isdir(p):
+        raise ValueError("project not found")
+    return p
+
+
+def _list_projects() -> list:
+    if not os.path.isdir(PROJECTS_ROOT):
+        return []
+    out = []
+    for name in sorted(os.listdir(PROJECTS_ROOT)):
+        full = os.path.join(PROJECTS_ROOT, name)
+        if os.path.isdir(full) and not name.startswith("."):
+            markers = [m for m in _MARKERS if os.path.exists(os.path.join(full, m))]
+            out.append({"name": name, "markers": markers})
+    return out
+
+
+def _scan_project(name: str) -> dict:
+    """Shallow, deterministic signals (no LLM): markers + extension histogram."""
+    root = _proj_dir(name)
+    markers = {m: os.path.exists(os.path.join(root, m)) for m in _MARKERS}
+    ext_counts: dict = {}
+    top: list = []
+    skip = {".git", "node_modules", ".venv", "venv", "dist", "build", "target", ".gocache"}
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        depth = dirpath[len(root):].count(os.sep)
+        if depth == 0:
+            top = sorted(dirnames)[:40]
+        if depth > 3:
+            dirnames[:] = []
+            continue
+        for f in filenames:
+            ext = os.path.splitext(f)[1].lower()
+            if ext:
+                ext_counts[ext] = ext_counts.get(ext, 0) + 1
+    top_exts = dict(sorted(ext_counts.items(), key=lambda kv: -kv[1])[:12])
+    return {"name": name, "markers": markers, "top_dirs": top, "ext_counts": top_exts}
+
+
 def _run_codex(prompt: str, model: str | None, timeout: int,
-               workspace: str | None = None, write: bool = False) -> dict:
+               workspace: str | None = None, write: bool = False,
+               project: str | None = None) -> dict:
     args = [CODEX, "exec", "--json", "--skip-git-repo-check"]
-    # workspace-write lets codex create/edit files in the task workspace (agent codegen).
-    args += ["--sandbox", "workspace-write" if write else "read-only"]
+    # A project is investigated read-only; only task workspaces allow writes (codegen).
+    effective_write = write and not project
+    args += ["--sandbox", "workspace-write" if effective_write else "read-only"]
     if model:
         args += ["--model", model]
     args.append(prompt)
     tmp = None
-    if workspace:
+    if project:
+        cwd = _proj_dir(project)
+    elif workspace:
         cwd = _ws_dir(workspace)
     else:
         tmp = tempfile.TemporaryDirectory()
@@ -89,12 +145,22 @@ def _run_codex(prompt: str, model: str | None, timeout: int,
             "session_id": session_id, "exit_code": proc.returncode}
 
 
-def _run_claude(prompt: str, model: str | None, timeout: int) -> dict:
+def _run_claude(prompt: str, model: str | None, timeout: int,
+                project: str | None = None) -> dict:
     args = [CLAUDE, "-p", prompt, "--output-format", "json"]
     if model:
         args += ["--model", model]
-    with tempfile.TemporaryDirectory() as cwd:
+    tmp = None
+    if project:
+        cwd = _proj_dir(project)
+    else:
+        tmp = tempfile.TemporaryDirectory()
+        cwd = tmp.name
+    try:
         proc = subprocess.run(args, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    finally:
+        if tmp:
+            tmp.cleanup()
     text, session_id, usage = proc.stdout.strip(), None, {}
     try:
         data = json.loads(proc.stdout)
@@ -145,11 +211,15 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/health":
             self._send(200, {"ok": True, "runtimes": {
                 "codex": bool(CODEX), "claude": bool(CLAUDE), "go": bool(GO)}})
+        elif self.path == "/projects":
+            if not self._authed():
+                return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
+            self._send(200, {"ok": True, "root": PROJECTS_ROOT, "projects": _list_projects()})
         else:
             self._send(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/run", "/sandbox"):
+        if self.path not in ("/run", "/sandbox", "/project/scan"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
@@ -169,21 +239,30 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"ok": False, "error": str(exc)})
             return self._send(200, out)
 
+        if self.path == "/project/scan":
+            try:
+                out = _scan_project(req.get("project", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            return self._send(200, {"ok": True, **out})
+
         runtime = req.get("runtime")
         prompt = req.get("prompt", "")
         model = req.get("model")
         timeout = int(req.get("timeout", 300))
         workspace = req.get("workspace")
         write = bool(req.get("write", False))
+        project = req.get("project")
         try:
             if runtime == "codex":
                 if not CODEX:
                     return self._send(503, {"ok": False, "error": "codex CLI not found"})
-                out = _run_codex(prompt, model, timeout, workspace=workspace, write=write)
+                out = _run_codex(prompt, model, timeout, workspace=workspace, write=write,
+                                 project=project)
             elif runtime == "claude":
                 if not CLAUDE:
                     return self._send(503, {"ok": False, "error": "claude CLI not found"})
-                out = _run_claude(prompt, model, timeout)
+                out = _run_claude(prompt, model, timeout, project=project)
             else:
                 return self._send(400, {"ok": False, "error": f"unknown runtime: {runtime}"})
         except subprocess.TimeoutExpired:

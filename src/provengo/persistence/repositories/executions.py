@@ -105,6 +105,28 @@ async def max_event_id(database_url: str) -> int:
     return int(row[0]) if row else 0
 
 
+async def set_execution_project(database_url: str, execution_id: str, project_id: str) -> None:
+    """Tag an execution with the project it targeted (set after the run starts)."""
+    async with await _conn(database_url) as conn:
+        await conn.execute(
+            "UPDATE executions SET project_id=%s WHERE execution_id=%s",
+            (project_id, execution_id),
+        )
+
+
+async def list_project_executions(database_url: str, project_id: str,
+                                  limit: int = 50) -> list[dict]:
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "SELECT execution_id, workflow_id, status, requirement, created_at "
+            "FROM executions WHERE project_id=%s ORDER BY created_at DESC LIMIT %s",
+            (project_id, limit),
+        )
+        rows = await cur.fetchall()
+        cols = [d.name for d in cur.description]
+    return [dict(zip(cols, r, strict=True)) for r in rows]
+
+
 async def get_artifact_meta(database_url: str, artifact_id: str) -> dict | None:
     async with await _conn(database_url) as conn:
         cur = await conn.execute(

@@ -40,3 +40,13 @@ tr:last-child td { border-bottom: none; }
 .muted { color: var(--muted); }
 .err { background: rgba(248,81,73,.1); border: 1px solid var(--bad); padding: 12px 16px;
   border-radius: 10px; color: var(--bad); }
+.btn { background: var(--accent); color: #fff; border: 0; padding: 6px 14px;
+  border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.btn:hover { filter: brightness(1.1); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn-ghost { background: #131824; color: var(--text); border: 1px solid #2a3344; }
+.input, .select, .textarea { width: 100%; background: #0b0e14; color: var(--text);
+  border: 1px solid #2a3344; border-radius: 8px; padding: 8px 10px; font-size: 13px;
+  font-family: inherit; }
+.textarea { min-height: 90px; resize: vertical; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 10px 0 4px; }

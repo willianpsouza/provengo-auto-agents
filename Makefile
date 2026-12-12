@@ -79,9 +79,11 @@ council: ## Run engineering-council workflow
 
 agent-bridge: ## Start host agent-bridge (codex/claude subscription CLIs). Runs on HOST.
 	@test -f .env || (echo "run: cp .env.example .env"; exit 1)
-	@export $$(grep -E '^(AGENT_BRIDGE_TOKEN|AGENT_BRIDGE_PORT|CODEX_CLI_PATH|CLAUDE_CLI_PATH)=' .env | xargs) && \
+	@export $$(grep -E '^(AGENT_BRIDGE_TOKEN|AGENT_BRIDGE_PORT|AGENT_BRIDGE_PROJECTS|CODEX_CLI_PATH|CLAUDE_CLI_PATH)=' .env | xargs) && \
 	  export AGENT_BRIDGE_WORKSPACES=$$(pwd)/workspaces && \
+	  export AGENT_BRIDGE_PROJECTS=$${AGENT_BRIDGE_PROJECTS:-$$HOME/Programas} && \
 	  test -n "$$AGENT_BRIDGE_TOKEN" || (echo "set AGENT_BRIDGE_TOKEN in .env first"; exit 1) && \
+	  echo "projects root: $$AGENT_BRIDGE_PROJECTS" && \
 	  python3 scripts/agent_bridge.py
 
 providers: ## List provider health
