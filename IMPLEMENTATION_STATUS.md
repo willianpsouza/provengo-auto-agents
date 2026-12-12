@@ -57,7 +57,9 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 - [x] Agent-runtime providers — AgentProvider contract; codex + anthropic registered (kind=agent,
       subscription); host agent-bridge (token-gated); codex `exec --json` + claude `-p` validated on
       host; 14 agents incl. codex-engineer/claude-architect; node dispatch routes provider→runtime.
-      Pending: live container→bridge call (user starts `make agent-bridge`).
+- [x] LIVE end-to-end (2026-12-12, bridge up): all 3 providers healthy (llama/codex/anthropic);
+      codex-engineer → real codex subscription answer (COMPLETED, usage captured); claude-architect
+      → real claude subscription answer (COMPLETED); both persisted; dashboard Providers all green.
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
