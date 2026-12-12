@@ -13,6 +13,7 @@ const nav = [
   ["/agents", "Agents"],
   ["/workflows", "Workflows"],
   ["/executions", "Executions"],
+  ["/evaluations", "Evaluation Lab"],
 ];
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -30,8 +30,8 @@ API model providers intentionally deferred (no keys; subscription CLIs used inst
 | 4 Execution tooling | ✅* | permissioned+audited tool registry; sandbox; worktrees; artifact store (sha256) |
 | 5 API & dashboard | ✅* | FastAPI (health/ready/providers/models/agents/workflows/executions/artifacts/metrics/execute/council); live dashboard incl. graph viz + council side-by-side |
 | 6 Reliability & obs | ✅* | JSON logs + redaction; Prometheus metrics; idempotency/finish/restart-recovery/cancellation tests; benchmark harness; OTel scaffold |
-| 7 Evaluation lab | ⬜ | schema table present; framework not built |
-| 8 Demos & validation | ✅* | Demo 1 full pipeline PASSES; Demo 2 ≈ multi-provider council; this report |
+| 7 Evaluation lab | ✅* | equal task → multi-provider → deterministic grading (go vet+test / JSON schema) → persisted metrics → evidence-based routing; API + dashboard. Measured: code-go anthropic✓ codex✓ llama✗; structured all✓, llama fastest |
+| 8 Demos & validation | ✅* | Demo 1 full pipeline PASSES; Demo 2 ≈ multi-provider council; Live Activity monitor; this report |
 
 (*) core delivered; non-blocking extensions noted in §6.
 
@@ -54,6 +54,7 @@ documented ✓ · paid API disabled ✓ · survives restart ✓ · failures reco
 human approvals enforced ✓ · data-transmission policies enforced ✓ · code runs within
 restricted boundaries ✓ · isolated workspaces ✓ · dashboard real data ✓ · workflow graphs
 visible ✓ · provider health visible ✓ · artifacts inspectable ✓ · history persisted ✓ ·
+model comparison + evidence-based routing recommendation ✓ ·
 automated tests pass (10 unit + integration) ✓ · model performance measured ✓ · external
 telemetry off ✓ · operational commands documented ✓ · security boundaries documented+tested ✓ ·
 local works when externals down ✓ · limitations documented ✓.
@@ -61,7 +62,8 @@ local works when externals down ✓ · limitations documented ✓.
 ## 6. Known limitations
 - External **API model providers** (OpenAI/Anthropic API) not wired — subscription CLIs used
   instead; no API keys present. Gemini CLI absent (documented unsupported).
-- **Evaluation lab (Phase 7)** not implemented (schema table exists).
+- **Evaluation lab** ships two seed tasks (Go code, structured JSON); add more task
+  categories as real projects land on this machine to evaluate.
 - Sandbox network isolation is soft inside the app container; hard isolation + Go toolchain
   run via the host agent-bridge (documented, not DinD).
 - Council execution does not emit per-node DB events (artifacts persisted instead).

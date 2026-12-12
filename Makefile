@@ -64,6 +64,9 @@ format: ## Ruff format
 benchmark: ## Benchmark local inference
 	@$(COMPOSE) run --rm api python -m provengo.tools.benchmark.local_inference
 
+evaluate: ## Run the provider evaluation lab across registered providers
+	@$(COMPOSE) exec -T api python -c "import asyncio,json;from provengo.settings import get_settings;from provengo.evaluations import run_evaluation;print(json.dumps(asyncio.run(run_evaluation(get_settings())),indent=2,default=str))"
+
 observability: ## Start optional local Prometheus (127.0.0.1:9190)
 	@$(COMPOSE) --profile observability up -d prometheus
 	@echo "Prometheus: http://127.0.0.1:9190  (scrapes api /api/v1/metrics)"

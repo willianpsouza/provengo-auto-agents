@@ -38,4 +38,10 @@ export const api = {
   execution: (id: string) => get<ExecutionDetail>(`/api/v1/executions/${id}`),
   workflows: () => get<WorkflowGraph[]>("/api/v1/workflows"),
   artifact: (id: string) => get<Artifact & { content: string }>(`/api/v1/artifacts/${id}`),
+  evaluations: () => get<{ aggregate: EvalRow[] }>("/api/v1/evaluations"),
+};
+
+export type EvalRow = {
+  task_category: string; provider_id: string; runs: number;
+  correctness_rate: number | null; avg_latency_ms: number | null;
 };

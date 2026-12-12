@@ -28,4 +28,7 @@
   on the host Go toolchain, with bounded correction and an honest pass/fail gate.
 - Dashboard: Workflow Explorer (SVG graphs) + execution detail (events, artifacts, council
   side-by-side).
+- Live Activity: SSE stream (/api/v1/stream/events) + dashboard /live real-time monitor.
+- Phase 7: evaluation lab — equal task across providers, deterministic grading (go vet+test
+  / JSON schema), persisted metrics, evidence-based routing recommendation; API + dashboard.
 - Phase 8: final implementation report (docs/FINAL_REPORT.md).

@@ -217,6 +217,26 @@ async def stream_events(request: Request) -> EventSourceResponse:
     return EventSourceResponse(gen())
 
 
+class EvalRequest(BaseModel):
+    provider_ids: list[str] | None = None
+
+
+@app.post("/api/v1/evaluations")
+async def run_eval(body: EvalRequest) -> dict[str, Any]:
+    from provengo.evaluations import run_evaluation
+
+    s = get_settings()
+    return await run_evaluation(s, provider_ids=body.provider_ids)
+
+
+@app.get("/api/v1/evaluations")
+async def list_eval() -> dict[str, Any]:
+    from provengo.evaluations import aggregate
+
+    s = get_settings()
+    return {"aggregate": await aggregate(s)}
+
+
 @app.get("/api/v1/workflows")
 async def workflows() -> list[dict[str, Any]]:
     """Static workflow catalogue + graph topology (nodes/edges) for the dashboard."""
