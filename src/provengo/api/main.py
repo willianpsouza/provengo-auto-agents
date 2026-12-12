@@ -109,6 +109,13 @@ async def agents() -> list[dict[str, Any]]:
 @app.post("/api/v1/workflows/{workflow_id}/execute")
 async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
     s = get_settings()
+    # Reserved multi-step workflows (this dynamic route would otherwise shadow them).
+    if workflow_id == "software-engineering-pipeline":
+        from provengo.workflows.software_engineering.pipeline import run_software_pipeline
+        return await run_software_pipeline(s, body.requirement)
+    if workflow_id == "engineering-council":
+        _, result = await run_council(s, body.requirement, auto_approve=True)
+        return result
     try:
         final = await run_single_agent(
             s, body.agent_id, body.requirement, workflow_id=workflow_id
