@@ -6,11 +6,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -323,6 +325,124 @@ func parseRemote(url string) (host, slug string) {
 		return m[1], m[2]
 	}
 	return "", ""
+}
+
+// ---- tests + coverage (first guardian probe) ----------------------------------------
+
+type TestsInfo struct {
+	HasTests       bool     `json:"has_tests"`
+	TestFiles      int      `json:"test_files"`
+	Frameworks     []string `json:"frameworks"`
+	CoveragePct    *float64 `json:"coverage_pct"`    // nil = no committed coverage report
+	CoverageSource string   `json:"coverage_source"` // which report the number came from
+}
+
+var skipDirs = map[string]bool{
+	"node_modules": true, "vendor": true, ".git": true, "dist": true, "build": true,
+	".next": true, "target": true, ".venv": true, "venv": true, "__pycache__": true,
+	".gocache": true, ".gopath": true,
+}
+
+// Tests detects test files and reads coverage from a COMMITTED report. It never runs tests.
+func Tests(root string) TestsInfo {
+	info := TestsInfo{}
+	fw := map[string]bool{}
+	scanned := 0
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && (skipDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		scanned++
+		if scanned > 60000 {
+			return filepath.SkipAll
+		}
+		n := d.Name()
+		switch {
+		case strings.HasSuffix(n, "_test.go"):
+			info.TestFiles++
+			fw["go test"] = true
+		case strings.HasSuffix(n, ".test.ts") || strings.HasSuffix(n, ".test.js") ||
+			strings.HasSuffix(n, ".spec.ts") || strings.HasSuffix(n, ".spec.js") ||
+			strings.HasSuffix(n, ".test.tsx") || strings.HasSuffix(n, ".spec.tsx"):
+			info.TestFiles++
+			fw["jest/vitest"] = true
+		case strings.HasPrefix(n, "test_") && strings.HasSuffix(n, ".py"),
+			strings.HasSuffix(n, "_test.py"):
+			info.TestFiles++
+			fw["pytest"] = true
+		case strings.HasSuffix(n, "_test.rs"):
+			info.TestFiles++
+			fw["cargo test"] = true
+		}
+		return nil
+	})
+	info.HasTests = info.TestFiles > 0
+	info.Frameworks = sortedKeys(fw)
+	if pct, src := coverageFromReport(root); src != "" {
+		info.CoveragePct = &pct
+		info.CoverageSource = src
+	}
+	return info
+}
+
+var coberturaLineRate = regexp.MustCompile(`line-rate="([0-9.]+)"`)
+
+// coverageFromReport reads a percentage from a committed coverage artifact (no test run).
+func coverageFromReport(root string) (float64, string) {
+	// Istanbul JSON summary.
+	if b, err := os.ReadFile(filepath.Join(root, "coverage", "coverage-summary.json")); err == nil {
+		var s struct {
+			Total struct {
+				Lines struct {
+					Pct float64 `json:"pct"`
+				} `json:"lines"`
+			} `json:"total"`
+		}
+		if json.Unmarshal(b, &s) == nil && s.Total.Lines.Pct > 0 {
+			return round1(s.Total.Lines.Pct), "istanbul"
+		}
+	}
+	// Cobertura XML (coverage.xml): line-rate is a 0..1 fraction.
+	for _, p := range []string{"coverage.xml", filepath.Join("coverage", "cobertura.xml")} {
+		if b, err := os.ReadFile(filepath.Join(root, p)); err == nil {
+			if m := coberturaLineRate.FindSubmatch(b); m != nil {
+				if f, e := strconv.ParseFloat(string(m[1]), 64); e == nil {
+					return round1(f * 100), "cobertura"
+				}
+			}
+		}
+	}
+	// lcov.info: aggregate LF (lines found) / LH (lines hit).
+	for _, p := range []string{"lcov.info", filepath.Join("coverage", "lcov.info")} {
+		if b, err := os.ReadFile(filepath.Join(root, p)); err == nil {
+			var lf, lh float64
+			for _, line := range strings.Split(string(b), "\n") {
+				if v, ok := strings.CutPrefix(line, "LF:"); ok {
+					if f, e := strconv.ParseFloat(strings.TrimSpace(v), 64); e == nil {
+						lf += f
+					}
+				} else if v, ok := strings.CutPrefix(line, "LH:"); ok {
+					if f, e := strconv.ParseFloat(strings.TrimSpace(v), 64); e == nil {
+						lh += f
+					}
+				}
+			}
+			if lf > 0 {
+				return round1(lh / lf * 100), "lcov"
+			}
+		}
+	}
+	return 0, ""
+}
+
+func round1(f float64) float64 {
+	return float64(int(f*10+0.5)) / 10
 }
 
 // ---- helpers ------------------------------------------------------------------------

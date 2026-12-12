@@ -64,6 +64,10 @@ export type GitFact = {
   is_repo: boolean; remote: string; host: string; slug: string;
   branch: string; last_commit: string; private: boolean | null; visibility: string;
 };
+export type TestsFact = {
+  has_tests: boolean; test_files: number; frameworks: string[];
+  coverage_pct: number | null; coverage_source: string;
+};
 export type ProjectFacts = {
   tech?: { technologies: string[] };
   runtime?: { running: boolean; docker_available: boolean;
@@ -72,6 +76,7 @@ export type ProjectFacts = {
   docker?: { dockerfile: boolean; images: string[] };
   readme?: { description: string };
   git?: { git: GitFact };
+  tests?: { tests: TestsFact };
 };
 export type ProjectDetail = Project & {
   profile: Record<string, unknown>;

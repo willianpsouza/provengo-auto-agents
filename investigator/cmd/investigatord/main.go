@@ -65,13 +65,16 @@ func registerProbes(nc *nats.Conn) {
 		"git": func(p facts.Project) map[string]any {
 			return map[string]any{"git": scan.Git(p.Path)}
 		},
+		"tests": func(p facts.Project) map[string]any {
+			return map[string]any{"tests": scan.Tests(p.Path)}
+		},
 	}
 	for kind, fn := range all {
 		if err := probe.Register(nc, kind, fn); err != nil {
 			log.Fatalf("probe %s: %v", kind, err)
 		}
 	}
-	log.Printf("probes active: tech runtime libs docker readme git")
+	log.Printf("probes active: tech runtime libs docker readme git tests")
 }
 
 // ---- mapper -------------------------------------------------------------------------

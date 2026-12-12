@@ -76,6 +76,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const readme = f.readme?.description || rt?.readme || "";
   const git = f.git?.git;
   const libs = f.libs?.libraries ?? [];
+  const tests = f.tests?.tests;
   const haveStack = Boolean(techs.length || services.length || git || libs.length || readme);
 
   return (
@@ -156,6 +157,21 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
                   {libs.slice(0, 20).map((l) => <div key={l}>{l}</div>)}
                 </div>
               : <p className="muted" style={{ margin: 0 }}>—</p>}
+          </div>
+        </div>
+      )}
+
+      {tests && (
+        <div className="card" style={{ marginTop: 10 }}>
+          <div className="k" style={{ marginBottom: 8 }}>Tests &amp; coverage <span className="muted">— guardian probe</span></div>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
+            {tests.has_tests
+              ? <span className="badge b-ok">✓ {tests.test_files} test files</span>
+              : <span className="badge b-bad">no tests detected</span>}
+            {tests.frameworks.map((fw) => <span key={fw} className="tech-chip">{fw}</span>)}
+            {tests.coverage_pct != null
+              ? <span className="mono" style={{ fontSize: 13 }}>coverage {tests.coverage_pct}% <span className="muted">({tests.coverage_source})</span></span>
+              : <span className="muted" style={{ fontSize: 12 }}>no committed coverage report</span>}
           </div>
         </div>
       )}
