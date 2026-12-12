@@ -52,6 +52,7 @@ class Settings(BaseSettings):
 
     # Observability (external telemetry off by default, §23)
     otel_enabled: bool = Field(default=False, alias="OTEL_ENABLED")
+    otel_exporter_otlp_endpoint: str = Field(default="", alias="OTEL_EXPORTER_OTLP_ENDPOINT")
     prometheus_enabled: bool = Field(default=True, alias="PROMETHEUS_ENABLED")
     langsmith_tracing: bool = Field(default=False, alias="LANGSMITH_TRACING")
 

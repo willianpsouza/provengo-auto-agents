@@ -15,6 +15,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from provengo.engine.cancellation import is_cancelled
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability.logging import bind_execution, get_logger
 from provengo.persistence.repositories import executions as exe_repo
@@ -66,6 +67,8 @@ def _parse_subtasks(text: str) -> list[dict[str, Any]]:
 
 def make_planner_node(gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value, "agent_results": []}
         bind_execution(execution_id=state.get("execution_id", ""),
                        agent_id="decompose:planner", provider_id="llama")
         provider = gateway.model_provider(gateway.default_local_provider_id())
@@ -96,6 +99,8 @@ def make_planner_node(gateway: ProviderGateway, settings: Settings) -> Any:
 
 def make_worker_node(gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value, "agent_results": []}
         bind_execution(execution_id=state.get("execution_id", ""),
                        agent_id="decompose:workers", provider_id="llama")
         plan = next((r for r in state.get("agent_results", [])
@@ -141,6 +146,8 @@ def make_worker_node(gateway: ProviderGateway, settings: Settings) -> Any:
 
 def make_aggregator_node(gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value}
         bind_execution(execution_id=state.get("execution_id", ""),
                        agent_id="decompose:aggregator", provider_id="llama")
         subs = [r for r in state.get("agent_results", [])

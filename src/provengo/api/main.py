@@ -264,6 +264,20 @@ async def execution_detail(execution_id: str) -> dict[str, Any]:
     return exe
 
 
+@app.post("/api/v1/executions/{execution_id}/cancel")
+async def cancel_execution(execution_id: str) -> dict[str, Any]:
+    """Cooperatively cancel a running execution (§13). Nodes short-circuit to CANCELLED at
+    their next entry; a run not active in this process cannot be cancelled cooperatively."""
+    from provengo.engine import cancellation
+    s = get_settings()
+    exe = await exe_repo.get_execution(s.database_url, execution_id)
+    if exe is None:
+        raise HTTPException(status_code=404, detail="execution not found")
+    requested = cancellation.request_cancel(execution_id)
+    return {"ok": True, "execution_id": execution_id, "cancelling": requested,
+            "note": None if requested else "not active in this process"}
+
+
 @app.get("/api/v1/artifacts/{artifact_id}")
 async def artifact_content(artifact_id: str) -> dict[str, Any]:
     from pathlib import Path

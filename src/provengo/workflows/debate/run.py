@@ -35,6 +35,8 @@ async def run_debate(settings: Settings, requirement: str, *, rounds: int = 2,
     graph = build_debate(participants, gateway, settings, rounds=rounds)
     init = new_execution_state("debate", requirement, sensitivity=DataSensitivity.INTERNAL)
     config: dict[str, Any] = {"configurable": {"thread_id": init["execution_id"]}}
+    from provengo.engine import cancellation
+    cancellation.register(init["execution_id"])
     await exe_repo.record_start(settings.database_url, init)
 
     async with postgres_checkpointer(settings.database_url) as saver:
@@ -52,6 +54,7 @@ async def run_debate(settings: Settings, requirement: str, *, rounds: int = 2,
             final = snapshot.values
 
     final["execution_id"] = init["execution_id"]
+    cancellation.clear(init["execution_id"])
     await exe_repo.record_finish(settings.database_url, final)
 
     from provengo.tools.artifacts import ArtifactStore

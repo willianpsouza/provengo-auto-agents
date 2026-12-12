@@ -2,15 +2,17 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from provengo.engine.cancellation import is_cancelled
 from provengo.engine.registry import AgentDefinition, AgentRegistry
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability import metrics
 from provengo.observability.logging import bind_execution, get_logger
+from provengo.observability.tracing import span
 from provengo.providers.base import AgentTaskRequest, ChatMessage, ChatRequest
 from provengo.providers.gateway import ProviderGateway
 from provengo.settings import Settings
@@ -24,8 +26,12 @@ def make_agent_node(
     """Build a LangGraph node that runs one specialized agent via its provider."""
 
     async def node(state: ExecutionState) -> dict[str, Any]:
+        eid = state.get("execution_id", "")
+        if is_cancelled(eid):  # cooperative cancellation: skip work, short-circuit
+            log.info("agent.cancelled", execution_id=eid, agent_id=agent.id)
+            return {"status": ExecutionStatus.CANCELLED.value, "agent_results": []}
         bind_execution(
-            execution_id=state.get("execution_id", ""),
+            execution_id=eid,
             workflow_id=state.get("workflow_id", ""),
             agent_id=agent.id,
             provider_id=agent.model.provider,
@@ -38,9 +44,11 @@ def make_agent_node(
             runtime = gateway.agent_provider(agent.model.provider)
             prompt = f"{agent.system_prompt or agent.name}\n\n{state.get('requirement', '')}"
             log.info("agent.start", runtime=agent.model.provider)
-            ares = await runtime.run_task(AgentTaskRequest(
-                prompt=prompt, model=agent.model.model,
-                timeout_seconds=float(agent.execution.timeout_seconds)))
+            with span("agent.run", agent_id=agent.id, provider=agent.model.provider,
+                      runtime=True):
+                ares = await runtime.run_task(AgentTaskRequest(
+                    prompt=prompt, model=agent.model.model,
+                    timeout_seconds=float(agent.execution.timeout_seconds)))
             elapsed = time.perf_counter() - started
             log.info("agent.done", runtime=agent.model.provider,
                      latency_ms=round(elapsed * 1000, 1), status="COMPLETED")
@@ -56,7 +64,7 @@ def make_agent_node(
                 output=ares.text, latency_ms=ares.latency_ms,
                 usage=ares.usage.model_dump(),
                 structured={"session_id": ares.session_id},
-                created_at=datetime.now(timezone.utc))
+                created_at=datetime.now(UTC))
             return {"agent_results": [result], "status": ExecutionStatus.COMPLETED.value}
 
         model_id = agent.model.model or settings.llama_default_model
@@ -71,7 +79,8 @@ def make_agent_node(
             timeout_seconds=float(agent.execution.timeout_seconds),
         )
         log.info("agent.start", model=model_id)
-        resp = await provider.chat(req)
+        with span("agent.run", agent_id=agent.id, provider=agent.model.provider, model=model_id):
+            resp = await provider.chat(req)
         elapsed = time.perf_counter() - started
         log.info("agent.done", model=model_id,
                  latency_ms=round(elapsed * 1000, 1), status="COMPLETED")
@@ -89,7 +98,7 @@ def make_agent_node(
             output=resp.text,
             latency_ms=resp.latency_ms,
             usage=resp.usage.model_dump(),
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         return {"agent_results": [result], "status": ExecutionStatus.COMPLETED.value}
 

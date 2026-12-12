@@ -31,6 +31,8 @@ async def run_single_agent(
     init = new_execution_state(workflow_id, requirement)
     config: dict[str, Any] = {"configurable": {"thread_id": init["execution_id"]}}
 
+    from provengo.engine import cancellation
+    cancellation.register(init["execution_id"])
     await exe_repo.record_start(settings.database_url, init)
     await exe_repo.record_event(settings.database_url, init["execution_id"],
                                 "execution.start", agent_id=agent_id, status="RUNNING")
@@ -47,6 +49,7 @@ async def run_single_agent(
                      status=final.get("status"))
     finally:
         metrics.active_executions.dec()
+        cancellation.clear(init["execution_id"])
     metrics.execution_duration.labels(workflow_id).observe(_t.perf_counter() - _started)
     metrics.executions_total.labels(workflow_id, str(final.get("status"))).inc()
     final["execution_id"] = init["execution_id"]

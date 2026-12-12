@@ -9,11 +9,12 @@ from __future__ import annotations
 import json
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from provengo.engine.cancellation import is_cancelled
 from provengo.engine.state import AgentResult, ExecutionState, ExecutionStatus
 from provengo.observability.logging import bind_execution, get_logger
 from provengo.persistence.repositories import executions as exe_repo
@@ -49,6 +50,8 @@ class Participant:
 
 def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value, "agent_results": []}
         bind_execution(execution_id=state.get("execution_id", ""),
                        workflow_id=state.get("workflow_id", ""),
                        agent_id=f"council:{p.label}", provider_id=p.provider_id)
@@ -88,7 +91,7 @@ def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Se
             agent_id=f"council:{p.label}", provider_id=p.provider_id,
             model_id=model_id, output=text, latency_ms=latency, usage=usage,
             structured={"role": "participant", "label": p.label},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         return {"agent_results": [result]}
 
@@ -97,6 +100,8 @@ def make_participant_node(p: Participant, gateway: ProviderGateway, settings: Se
 
 def make_consolidation_node(gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value}
         bind_execution(execution_id=state.get("execution_id", ""),
                        agent_id="council:consolidator", provider_id="llama")
         participants = [r for r in state.get("agent_results", [])
@@ -128,7 +133,7 @@ def make_consolidation_node(gateway: ProviderGateway, settings: Settings) -> Any
             agent_id="council:consolidator", provider_id=resp.provider_id,
             model_id=resp.model, output=resp.text, latency_ms=resp.latency_ms,
             usage=resp.usage.model_dump(), structured={"role": "consolidation"},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         return {"agent_results": [result],
                 "status": ExecutionStatus.AWAITING_APPROVAL.value}
@@ -140,6 +145,8 @@ def make_human_approval_node() -> Any:
     """Checkpoint node. Graph is compiled with interrupt_before this node, so execution
     pauses here and resumes only after a human decision is injected (§13 HITL)."""
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value}
         decision = (state.get("approvals") or [{}])[-1].get("decision", "approved")
         status = (ExecutionStatus.COMPLETED.value if decision == "approved"
                   else ExecutionStatus.CANCELLED.value)

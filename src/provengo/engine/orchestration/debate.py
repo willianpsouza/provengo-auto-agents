@@ -17,6 +17,7 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
+from provengo.engine.cancellation import is_cancelled
 from provengo.engine.orchestration.council import (
     CONSOLIDATION_PROMPT,
     Participant,
@@ -57,6 +58,8 @@ def _peer_transcript(state: ExecutionState, prev_round: int, exclude_label: str)
 def make_debate_node(p: Participant, round_idx: int,
                      gateway: ProviderGateway, settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value, "agent_results": []}
         bind_execution(execution_id=state.get("execution_id", ""),
                        workflow_id=state.get("workflow_id", ""),
                        agent_id=f"debate:{p.label}:r{round_idx}", provider_id=p.provider_id)
@@ -112,6 +115,8 @@ def make_debate_node(p: Participant, round_idx: int,
 def make_debate_consolidation(final_round: int, gateway: ProviderGateway,
                               settings: Settings) -> Any:
     async def node(state: ExecutionState) -> dict[str, Any]:
+        if is_cancelled(state.get("execution_id", "")):
+            return {"status": ExecutionStatus.CANCELLED.value}
         bind_execution(execution_id=state.get("execution_id", ""),
                        agent_id="debate:arbiter", provider_id="llama")
         final = [r for r in state.get("agent_results", [])

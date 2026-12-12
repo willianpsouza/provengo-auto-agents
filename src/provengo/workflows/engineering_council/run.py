@@ -37,6 +37,8 @@ async def run_council(
         "engineering-council", requirement, sensitivity=DataSensitivity.INTERNAL
     )
     config: dict[str, Any] = {"configurable": {"thread_id": init["execution_id"]}}
+    from provengo.engine import cancellation
+    cancellation.register(init["execution_id"])
     await exe_repo.record_start(settings.database_url, init)
 
     async with postgres_checkpointer(settings.database_url) as saver:
@@ -58,6 +60,7 @@ async def run_council(
             final = snapshot.values  # paused, awaiting external approval
 
     final["execution_id"] = init["execution_id"]
+    cancellation.clear(init["execution_id"])
     await exe_repo.record_finish(settings.database_url, final)
 
     # Persist participant + consolidation outputs as artifacts for the dashboard council view.

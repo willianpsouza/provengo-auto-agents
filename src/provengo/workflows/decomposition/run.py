@@ -32,6 +32,8 @@ async def run_decomposition(settings: Settings, requirement: str,
     init = new_execution_state("decomposition", requirement,
                                sensitivity=DataSensitivity.INTERNAL)
     config: dict[str, Any] = {"configurable": {"thread_id": init["execution_id"]}}
+    from provengo.engine import cancellation
+    cancellation.register(init["execution_id"])
     await exe_repo.record_start(settings.database_url, init)
 
     async with postgres_checkpointer(settings.database_url) as saver:
@@ -40,6 +42,7 @@ async def run_decomposition(settings: Settings, requirement: str,
         final: ExecutionState = await app.ainvoke(init, config=config)
 
     final["execution_id"] = init["execution_id"]
+    cancellation.clear(init["execution_id"])
     await exe_repo.record_finish(settings.database_url, final)
 
     from provengo.tools.artifacts import ArtifactStore
