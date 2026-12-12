@@ -55,11 +55,11 @@ export default function Projects() {
     const t = f.tests?.tests;
     return (
       <span style={{ display: "inline-flex", gap: 5, flexWrap: "wrap" }}>
-        {running && <span className="badge b-ok" title="compose services up">● running</span>}
-        {priv === true && <span className="badge b-bad" title="private git remote">🔒</span>}
-        {priv === false && <span className="badge b-run" title="public git remote">public</span>}
-        {p.has_virtue_tree && <span className="badge b-run" title="virtue tree present">🌳</span>}
-        {t?.has_tests && <span className="badge b-ok" title={`${t.frameworks.join(", ")}${t.coverage_pct != null ? ` · ${t.coverage_pct}% cov` : ""}`}>✓ {t.test_files}</span>}
+        {running && <span className="badge b-ok" title="compose services up">running</span>}
+        {priv === true && <span className="badge b-bad plain" title="private git remote">🔒 private</span>}
+        {priv === false && <span className="badge b-run plain" title="public git remote">public</span>}
+        {p.has_virtue_tree && <span className="badge b-run plain" title="virtue tree present">🌳 tree</span>}
+        {t?.has_tests && <span className="badge b-ok plain" title={`${t.frameworks.join(", ")}${t.coverage_pct != null ? ` · ${t.coverage_pct}% cov` : ""}`}>✓ {t.test_files} tests</span>}
         {!running && priv == null && !p.has_virtue_tree && !t?.has_tests && <span className="muted">—</span>}
       </span>
     );

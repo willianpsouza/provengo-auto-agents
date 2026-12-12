@@ -33,10 +33,10 @@ export default async function Overview() {
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
           {projects.map((p) => (
             <a className="card proj-card" key={p.id} href={`/projects/${p.id}`}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span style={{ fontWeight: 600, fontSize: 14 }}>{p.name}</span>
-                <span style={{ display: "flex", gap: 6 }}>
-                  {p.has_virtue_tree && <span className="badge b-ok" title="Virtue Tree present">🌳</span>}
+              <div className="pc-head">
+                <span className="pc-name">{p.name}</span>
+                <span className="pc-badges">
+                  {p.has_virtue_tree && <span className="badge b-ok plain" title="Virtue Tree present">🌳</span>}
                   <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>
                 </span>
               </div>
