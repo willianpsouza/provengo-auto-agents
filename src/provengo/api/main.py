@@ -219,6 +219,20 @@ async def debate(body: DebateRequest) -> dict[str, Any]:
     return result
 
 
+class DecompositionRequest(BaseModel):
+    requirement: str
+    project_id: str | None = None
+
+
+@app.post("/api/v1/workflows/decomposition/execute")
+async def decomposition(body: DecompositionRequest) -> dict[str, Any]:
+    from provengo.workflows.decomposition.run import run_decomposition
+    s = get_settings()
+    _, result = await run_decomposition(s, body.requirement)
+    await _record_run(result, body.project_id, body.requirement, "ARCHITECTURE")
+    return result
+
+
 class PipelineRequest(BaseModel):
     requirement: str
     workspace: str = "task-api"
