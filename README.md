@@ -317,4 +317,5 @@ required (no standard license imposes that), but a note or a star is always welc
 [`SECURITY.md`](SECURITY.md) · [`ENVIRONMENT.md`](ENVIRONMENT.md) ·
 [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) · [`ROADMAP.md`](ROADMAP.md) ·
 [`CHANGELOG.md`](CHANGELOG.md) · [`docs/FINAL_REPORT.md`](docs/FINAL_REPORT.md) ·
+[`docs/EVOLVING.md`](docs/EVOLVING.md) (dogfooding: evolve the platform with itself) ·
 phase breakdown in [`tasks/`](tasks/).
