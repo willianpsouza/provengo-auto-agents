@@ -50,3 +50,33 @@ data blocked unless `ALLOW_EXTERNAL_DATA=true`. No silent fallback local→exter
 **Context:** host runs provengopay/nfse on 5432/5433/6379/4222/3000/809x.
 **Decision:** Postgres 5442, API 8100, dashboard 3100; bind 127.0.0.1 only; FastAPI
 TrustedHost middleware against DNS-rebinding (§21).
+
+## ADR-0004 — Event-driven project investigation (NATS probe framework)
+**Context:** the Projects plane needs ground truth per local project under `~/Programas`:
+stack/technologies, running state, libraries, docker usage, README description, git (is-repo,
+remote, **private?**), and tests+coverage. Computing it on the request path (the bridge)
+couples slow docker/FS/git work to requests and stresses the service. Many of these activities
+share one shape: read-only host inspection of a project → one structured fact.
+**Decision:** a Go **probe framework**, decoupled over **NATS** (new, local-only container on a
+**non-colliding port — 4222 is provengopay's NATS, so PAA uses 4232**; never touch theirs).
+- **mapper** — cyclic, self-reloading (same model as `scripts/bridge_supervisor.go`): scans
+  `~/Programas`, publishes `paa.project.discovered {name,path}` and periodic `paa.project.refresh`.
+- **probes** — one concern each, read-only host: `tech`, `runtime` (`docker compose ps`), `libs`,
+  `docker`, `readme`, `git` (is-repo, remote, visibility/private via `gh repo view --json
+  visibility` on the host's own auth — metadata only, never uploads source), `tests` (presence +
+  any committed coverage artifact; does NOT run tests). Each subscribes to discovered/refresh,
+  does its one job, publishes `paa.project.fact.<kind> {project,data,ts,source}`. **Probes never
+  write the DB.**
+- **sink** — the single DB writer: subscribes `paa.project.fact.*`, validates, persists through
+  PAA's data layer (one owner of Postgres: `project_facts` + projection onto `projects`). The
+  broker absorbs bursts (backpressure); Postgres sees one writer, not N.
+- One contract `probe(project) -> fact{kind,data}`; adding a probe needs no change to the others
+  (mirrors PAA's config-driven agent roster and the Virtue Tree judge/worker guardians).
+- **Virtue Tree link:** guardian-probes (tests+coverage, operational limits) produce facts the
+  sink can route into the tree `recompute` → branch health becomes **measured, not heuristic**.
+  v1 ships the state probes and surfaces tests presence as a fact; wiring facts → tree recompute
+  (so the tree "already tells us" about tests+coverage automatically) is v2.
+**Consequences:** read-only, local-first; honors "never touch unrelated host containers" (reads
+provengopay status, never mutates). New infra: a NATS container (off 4222) + a Go module
+(`investigator/`). Single-writer keeps schema/consistency in one place. Probes split into their
+own processes later with no code change — they are already decoupled by subject.

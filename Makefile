@@ -4,6 +4,7 @@ APP := provengo-aa-api
 
 .DEFAULT_GOAL := help
 .PHONY: help doctor setup up down restart status dev logs test test-unit \
+	investigator-build investigator-dev \
         test-integration test-e2e lint format benchmark demo council \
         providers agents backup restore migrate shell
 
@@ -97,6 +98,19 @@ bridge-dev: bridge-build ## Run the agent-bridge under a supervisor (auto-reload
 	  export AGENT_BRIDGE_PROJECTS=$${AGENT_BRIDGE_PROJECTS:-$$HOME/Programas} && \
 	  test -n "$$AGENT_BRIDGE_TOKEN" || (echo "set AGENT_BRIDGE_TOKEN in .env first"; exit 1) && \
 	  ./bin/bridge-supervisor --watch scripts/agent_bridge.py -- python3 scripts/agent_bridge.py
+
+investigator-build: ## Build the project-investigation framework (bin/investigatord)
+	@mkdir -p bin && cd investigator && go build -o ../bin/investigatord ./cmd/investigatord && \
+	  echo "built bin/investigatord"
+
+investigator-dev: bridge-build ## Run the investigation framework under a supervisor (auto-reload). HOST. Needs NATS up (make up).
+	@test -f .env || (echo "run: cp .env.example .env"; exit 1)
+	@export $$(grep -E '^(AGENT_BRIDGE_TOKEN|AGENT_BRIDGE_PROJECTS|NATS_URL|PAA_API)=' .env | xargs) && \
+	  export AGENT_BRIDGE_PROJECTS=$${AGENT_BRIDGE_PROJECTS:-$$HOME/Programas} && \
+	  test -n "$$AGENT_BRIDGE_TOKEN" || (echo "set AGENT_BRIDGE_TOKEN in .env first"; exit 1) && \
+	  echo "investigator: projects=$$AGENT_BRIDGE_PROJECTS nats=$${NATS_URL:-nats://127.0.0.1:4232}" && \
+	  ./bin/bridge-supervisor $$(find investigator -name '*.go' | sed 's/^/--watch /') \
+	    -- sh -c 'cd investigator && exec go run ./cmd/investigatord -role all'
 
 providers: ## List provider health
 	@$(COMPOSE) run --rm api provengo providers

@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
@@ -19,6 +19,7 @@ from provengo.engine.orchestration import load_registry
 from provengo.observability import metrics
 from provengo.observability.logging import configure_logging, get_logger
 from provengo.persistence.repositories import executions as exe_repo
+from provengo.persistence.repositories import project_facts as fact_repo
 from provengo.persistence.repositories import projects as proj_repo
 from provengo.persistence.repositories import virtue_tree as vt_repo
 from provengo.providers.gateway import build_default_gateway
@@ -288,7 +289,32 @@ async def project_candidates() -> dict[str, Any]:
 
 @app.get("/api/v1/projects")
 async def list_projects_route() -> list[dict[str, Any]]:
-    return await proj_repo.list_projects(get_settings().database_url)
+    s = get_settings()
+    projects = await proj_repo.list_projects(s.database_url)
+    facts = await fact_repo.all_facts_by_name(s.database_url)
+    for p in projects:
+        p["facts"] = facts.get(p["path"], {})
+    return projects
+
+
+class FactIn(BaseModel):
+    path: str
+    name: str | None = None
+    kind: str
+    data: dict[str, Any] = {}
+    ts: str | None = None
+
+
+@app.post("/api/v1/internal/project-facts")
+async def ingest_fact(body: FactIn,
+                      x_internal_token: str | None = Header(default=None)) -> dict[str, bool]:
+    """Single-writer sink target (ADR-0004). Token-gated, localhost-only."""
+    s = get_settings()
+    if not s.agent_bridge_token or x_internal_token != s.agent_bridge_token:
+        raise HTTPException(status_code=401, detail="bad or missing X-Internal-Token")
+    await fact_repo.upsert_fact(s.database_url, body.path, body.kind, body.name,
+                                body.data, body.ts)
+    return {"ok": True}
 
 
 @app.post("/api/v1/projects")
@@ -304,6 +330,7 @@ async def project_detail(project_id: str) -> dict[str, Any]:
     if proj is None:
         raise HTTPException(status_code=404, detail="project not found")
     proj["runs"] = await exe_repo.list_project_executions(s.database_url, project_id)
+    proj["facts"] = await fact_repo.facts_for_name(s.database_url, proj["path"])
     return proj
 
 

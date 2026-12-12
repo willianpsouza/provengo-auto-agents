@@ -66,6 +66,23 @@ services:
     networks: [provengo]
     restart: unless-stopped
 
+  # Message bus for the project-investigation probe framework (ADR-0004).
+  # Host port 4232 (4222 is provengopay's NATS — never collide). Local only.
+  nats:
+    image: nats:2-alpine
+    container_name: provengo-aa-nats
+    command: ["-m", "8222"]
+    ports:
+      - "127.0.0.1:${NATS_PORT:-4232}:4222"   # client
+      - "127.0.0.1:${NATS_MON_PORT:-8232}:8222" # monitoring
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8222/healthz || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [provengo]
+    restart: unless-stopped
+
   # Optional — only with: docker compose --profile observability up -d
   prometheus:
     image: prom/prometheus:latest
