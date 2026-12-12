@@ -26,6 +26,8 @@ log = get_logger("api")
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     s = get_settings()
     configure_logging(s.log_level, s.log_json)
+    from provengo.observability.tracing import init_tracing
+    init_tracing(s)
     log.info("api.startup", env=s.env, port=s.api_port)
     yield
     log.info("api.shutdown")
