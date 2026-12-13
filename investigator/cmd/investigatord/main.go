@@ -117,7 +117,9 @@ func runSink(nc *nats.Conn) {
 	apiBase := env("PAA_API", "http://127.0.0.1:8100")
 	token := os.Getenv("AGENT_BRIDGE_TOKEN")
 	client := &http.Client{Timeout: 10 * time.Second}
-	_, err := nc.Subscribe(bus.SubjFactAll, func(m *nats.Msg) {
+	// Queue group "sink": with several investigatord copies alive, each fact is
+	// written once (by one sink), not once per copy. Guards the single-writer invariant.
+	_, err := nc.QueueSubscribe(bus.SubjFactAll, "sink", func(m *nats.Msg) {
 		var f facts.Fact
 		if json.Unmarshal(m.Data, &f) != nil || f.Path == "" {
 			return

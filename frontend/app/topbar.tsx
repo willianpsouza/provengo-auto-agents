@@ -10,10 +10,21 @@ export default function Topbar() {
 
   useEffect(() => {
     let alive = true;
-    const ping = () =>
-      fetch(`${API_BROWSER}/api/v1/health`)
-        .then((r) => alive && setUp(r.ok))
-        .catch(() => alive && setUp(false));
+    let misses = 0; // only flip to "offline" after two misses in a row,
+    //               so a single ping lost to a load spike doesn't flap the badge.
+    const ping = async () => {
+      try {
+        const ctrl = new AbortController();
+        const to = setTimeout(() => ctrl.abort(), 4000);
+        const r = await fetch(`${API_BROWSER}/api/v1/health`, { signal: ctrl.signal });
+        clearTimeout(to);
+        if (!alive) return;
+        if (r.ok) { misses = 0; setUp(true); }
+        else if (++misses >= 2) setUp(false);
+      } catch {
+        if (alive && ++misses >= 2) setUp(false);
+      }
+    };
     ping();
     const t = setInterval(ping, 10000);
     return () => { alive = false; clearInterval(t); };

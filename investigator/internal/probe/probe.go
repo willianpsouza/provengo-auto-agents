@@ -30,9 +30,13 @@ func Register(nc *nats.Conn, kind string, fn Fn) error {
 			log.Printf("probe %s publish: %v", kind, err)
 		}
 	}
-	if _, err := nc.Subscribe(bus.SubjDiscovered, handler); err != nil {
+	// Queue-subscribe so that if more than one investigatord is alive (e.g. a stale
+	// copy left behind by a reload), each project event is handled by exactly one
+	// probe of this kind — not once per instance. Prevents duplicate-fact storms.
+	queue := "probe." + kind
+	if _, err := nc.QueueSubscribe(bus.SubjDiscovered, queue, handler); err != nil {
 		return err
 	}
-	_, err := nc.Subscribe(bus.SubjRefresh, handler)
+	_, err := nc.QueueSubscribe(bus.SubjRefresh, queue, handler)
 	return err
 }

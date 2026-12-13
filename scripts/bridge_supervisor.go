@@ -53,6 +53,13 @@ func start(cmd []string) *os.Process {
 	c := exec.Command(cmd[0], cmd[1:]...)
 	c.Stdout, c.Stderr, c.Stdin = os.Stdout, os.Stderr, os.Stdin
 	c.Env = os.Environ()
+	// Put the child in its own process group so we can terminate the whole tree.
+	// The investigator is launched as `sh -c 'exec go run ...'`, and `go run`
+	// spawns a *separate* compiled binary; signalling only the child PID kills
+	// `go run` but leaves that binary running, reparented to init — an orphan that
+	// keeps subscribing to NATS and multiplies the fact-write load on every reload.
+	// Grouping lets a single group-kill reap `go run` and its binary together.
+	c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := c.Start(); err != nil {
 		log.Fatalf("supervisor: cannot start child: %v", err)
 	}
@@ -60,13 +67,14 @@ func start(cmd []string) *os.Process {
 	return c.Process
 }
 
-// terminate asks the child to stop, escalating to SIGKILL after a grace period.
-// Reaping happens via the caller's existing Wait goroutine.
+// terminate asks the child's whole process group to stop, escalating to SIGKILL
+// after a grace period. Reaping happens via the caller's existing Wait goroutine.
+// Negative pid => signal the process group led by p (see Setpgid in start).
 func terminate(p *os.Process) {
-	_ = p.Signal(syscall.SIGTERM)
+	_ = syscall.Kill(-p.Pid, syscall.SIGTERM)
 	go func() {
 		time.Sleep(5 * time.Second)
-		_ = p.Signal(syscall.SIGKILL)
+		_ = syscall.Kill(-p.Pid, syscall.SIGKILL)
 	}()
 }
 
