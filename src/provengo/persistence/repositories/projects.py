@@ -28,7 +28,7 @@ async def create_project(database_url: str, name: str, path: str) -> dict:
 
 
 _SELECT = (
-    "id, name, path, status, languages, frameworks, build_cmd, test_cmd, entrypoints, "
+    "id, name, path, status, archived, languages, frameworks, build_cmd, test_cmd, entrypoints, "
     "summary, onboarded_by, onboarded_at, created_at, updated_at, "
     "EXISTS(SELECT 1 FROM virtue_trees v WHERE v.project_id = projects.id) AS has_virtue_tree"
 )
@@ -57,6 +57,23 @@ async def set_status(database_url: str, project_id: str, status: str) -> None:
         await conn.execute(
             "UPDATE projects SET status=%s, updated_at=now() WHERE id=%s",
             (status, project_id))
+
+
+async def set_archived(database_url: str, project_id: str, archived: bool) -> bool:
+    """Toggle a project's archived flag. Returns True if a row was updated."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "UPDATE projects SET archived=%s, updated_at=now() WHERE id=%s",
+            (archived, project_id))
+        return cur.rowcount > 0
+
+
+async def archived_names(database_url: str) -> list[str]:
+    """Directory names of archived projects — the investigator mapper skips these so no probe
+    runs for them. `name` equals the directory name under PROJECTS_ROOT."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute("SELECT name FROM projects WHERE archived = true")
+        return [r[0] for r in await cur.fetchall()]
 
 
 async def save_capability(database_url: str, project_id: str, profile: dict[str, Any]) -> None:

@@ -51,6 +51,11 @@ export const api = {
   artifact: (id: string) => get<Artifact & { content: string }>(`/api/v1/artifacts/${id}`),
   evaluations: () => get<{ aggregate: EvalRow[] }>("/api/v1/evaluations"),
   projects: () => get<Project[]>("/api/v1/projects"),
+  archiveProject: (id: string, archived: boolean) =>
+    fetch(`${API_BROWSER}/api/v1/projects/${id}/archive`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archived }),
+    }).then((r) => r.json()),
 };
 
 export type EvalRow = {
@@ -59,7 +64,7 @@ export type EvalRow = {
 };
 
 export type Project = {
-  id: string; name: string; path: string; status: string;
+  id: string; name: string; path: string; status: string; archived?: boolean;
   languages: string[]; frameworks: string[]; build_cmd: string | null;
   test_cmd: string | null; entrypoints: string[]; summary: string | null;
   onboarded_by: string | null; onboarded_at: string | null;

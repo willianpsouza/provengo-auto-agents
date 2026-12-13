@@ -85,6 +85,15 @@ Beyond the phased slice: PAA becoming a development platform over the user's rea
 
 Also this session: executions reaper + orphan-reap for scale; System monitor page (investigator load, PG pool, facts-by-probe); project capability derivation wired into onboarding.
 
+**Archive a project directory (stop probing).** `projects.archived` flag (migration 0005);
+`POST /api/v1/projects/{id}/archive` toggles it; `GET /api/v1/projects/archived-names` is polled by
+the investigator mapper each scan cycle — archived directories are skipped, so no discovered/refresh
+event is published and no probe runs for them. Fetch failure → probe everything (safe default, never
+a hole). UI: Archive/Unarchive button on project detail + dimmed "archived" badge on the home list.
+Verified live: archived a project, its facts froze (updated_at unchanged across a refresh cycle)
+while a control project's advanced; archived is orthogonal to status (onboarded preserved). Full
+round-trip exercised in the browser (button → badge flip → restore), 0 console errors.
+
 **E2E homologation (2026-12-13, live backend, browser):** Overview · Projects · Project-detail ·
 System · Workflows all render with correct data, **0 console errors**. System: 1 investigator
 healthy, 91 projects, 637 facts (fresh), PG 7/100, 22ms latency, 7 probes × 91. Full pytest 44 green;
@@ -101,6 +110,9 @@ investigator go build/vet/test green.
   build_cmd/test_cmd (from #2 capability profile) is deferred. B3 (open a PR to a remote) deferred.
 - Dart/Flutter (#6): language + libraries detected; Flutter framework is not separately flagged
   (avoids false positives on pure-Dart projects).
+- Archive: covers the 21 registered project rows (the UI list). The mapper still probes the ~70
+  directories under PROJECTS_ROOT that have no projects row (discovery scan). Archiving an arbitrary
+  unregistered directory, or a "probe only registered projects" switch, is a follow-up.
 
 ## Blockers / pending authorizations
 - External provider keys (OpenAI/Anthropic/Google) — enables Phase 2 real validation + Demo 2.

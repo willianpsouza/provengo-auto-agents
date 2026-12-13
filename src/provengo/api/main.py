@@ -427,6 +427,13 @@ async def project_candidates() -> dict[str, Any]:
                             detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
 
 
+@app.get("/api/v1/projects/archived-names")
+async def archived_project_names() -> dict[str, list[str]]:
+    """Directory names the investigator mapper must skip (no probe). Polled by investigatord
+    each scan cycle; on failure it probes everything (safe default)."""
+    return {"names": await proj_repo.archived_names(get_settings().database_url)}
+
+
 @app.get("/api/v1/projects")
 async def list_projects_route() -> list[dict[str, Any]]:
     s = get_settings()
@@ -482,6 +489,20 @@ async def project_detail(project_id: str) -> dict[str, Any]:
     proj["runs"] = await exe_repo.list_project_executions(s.database_url, project_id)
     proj["facts"] = await fact_repo.facts_for_name(s.database_url, proj["path"])
     return proj
+
+
+class ArchiveRequest(BaseModel):
+    archived: bool = True
+
+
+@app.post("/api/v1/projects/{project_id}/archive")
+async def archive_project(project_id: str, body: ArchiveRequest) -> dict[str, Any]:
+    """Archive (or restore) a project so the investigator stops (or resumes) probing its
+    directory. Takes effect on the mapper's next scan cycle."""
+    s = get_settings()
+    if not await proj_repo.set_archived(s.database_url, project_id, body.archived):
+        raise HTTPException(status_code=404, detail="project not found")
+    return {"ok": True, "archived": body.archived}
 
 
 @app.post("/api/v1/projects/{project_id}/onboard")

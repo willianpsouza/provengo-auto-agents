@@ -1,6 +1,6 @@
 "use client";
 import { use, useEffect, useState } from "react";
-import { API_BROWSER, type ProjectDetail, type ProjectRuntime, type VirtueTree } from "@/lib/api";
+import { api, API_BROWSER, type ProjectDetail, type ProjectRuntime, type VirtueTree } from "@/lib/api";
 import { TechChips } from "../../tech";
 
 function healthColor(h: number): string {
@@ -94,6 +94,12 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
     } catch (e) { setApplyMsg(`error: ${e}`); }
   }
 
+  async function toggleArchive() {
+    if (!proj) return;
+    await api.archiveProject(id, !proj.archived);
+    load();
+  }
+
   if (!proj) return <p className="muted">loading…</p>;
   const help = (proj.profile?.how_paa_can_help as string[]) || [];
 
@@ -111,7 +117,14 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   return (
     <>
-      <h1><a href="/projects">Projects</a> / {proj.name}</h1>
+      <h1 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <span><a href="/projects">Projects</a> / {proj.name}</span>
+        {proj.archived && <span className="badge b-warn" style={{ fontSize: 12 }}>archived</span>}
+        <button className="btn btn-ghost" style={{ fontSize: 13, marginLeft: "auto" }}
+          onClick={toggleArchive} title="Archived projects are skipped by the investigator (no probing)">
+          {proj.archived ? "Unarchive (resume probing)" : "Archive (stop probing)"}
+        </button>
+      </h1>
       <div className="grid">
         <div className="card"><div className="k">Status</div><div style={{ marginTop: 6 }}>
           <span className={`badge ${proj.status === "onboarded" ? "b-ok" : "b-run"}`}>{proj.status}</span></div></div>

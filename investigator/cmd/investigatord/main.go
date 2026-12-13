@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"flag"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -79,6 +80,37 @@ func registerProbes(nc *nats.Conn) {
 
 // ---- mapper -------------------------------------------------------------------------
 
+var archivedClient = &http.Client{Timeout: 3 * time.Second}
+
+// fetchArchived asks the PAA API which project directories are archived so the mapper can skip
+// them (no discovered/refresh event -> no probe runs). On any error it returns an empty set, so a
+// scan still probes everything: archiving is an optimization, never a hole that hides a project.
+func fetchArchived() map[string]bool {
+	base := env("INVESTIGATOR_API", "http://127.0.0.1:8100")
+	set := map[string]bool{}
+	resp, err := archivedClient.Get(base + "/api/v1/projects/archived-names")
+	if err != nil {
+		log.Printf("mapper archived fetch: %v (probing all)", err)
+		return set
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("mapper archived fetch: HTTP %d (probing all)", resp.StatusCode)
+		return set
+	}
+	var body struct {
+		Names []string `json:"names"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		log.Printf("mapper archived decode: %v (probing all)", err)
+		return set
+	}
+	for _, n := range body.Names {
+		set[n] = true
+	}
+	return set
+}
+
 func runMapper(nc *nats.Conn) {
 	root := projectsRoot()
 	interval, _ := time.ParseDuration(env("INVESTIGATOR_REFRESH", "90s"))
@@ -88,9 +120,14 @@ func runMapper(nc *nats.Conn) {
 			log.Printf("mapper read %s: %v", root, err)
 			return
 		}
-		n := 0
+		archived := fetchArchived()
+		n, skipped := 0, 0
 		for _, e := range entries {
 			if !e.IsDir() || len(e.Name()) == 0 || e.Name()[0] == '.' {
+				continue
+			}
+			if archived[e.Name()] {
+				skipped++
 				continue
 			}
 			p := facts.Project{Name: e.Name(), Path: filepath.Join(root, e.Name())}
@@ -98,7 +135,7 @@ func runMapper(nc *nats.Conn) {
 			_ = nc.Publish(subject, b)
 			n++
 		}
-		log.Printf("mapper %s -> %d projects", subject, n)
+		log.Printf("mapper %s -> %d projects (%d archived, skipped)", subject, n, skipped)
 	}
 	publish(bus.SubjDiscovered)
 	go func() {

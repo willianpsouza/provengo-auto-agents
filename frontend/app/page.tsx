@@ -32,12 +32,15 @@ export default async function Overview() {
         <h2>Projects <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>— local working directories</span></h2>
         <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(250px, 1fr))" }}>
           {projects.map((p) => (
-            <a className="card proj-card" key={p.id} href={`/projects/${p.id}`}>
+            <a className="card proj-card" key={p.id} href={`/projects/${p.id}`}
+              style={p.archived ? { opacity: 0.5 } : undefined}>
               <div className="pc-head">
                 <span className="pc-name">{p.name}</span>
                 <span className="pc-badges">
                   {p.has_virtue_tree && <span className="badge b-ok plain" title="Virtue Tree present">🌳</span>}
-                  <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>
+                  {p.archived
+                    ? <span className="badge b-warn" title="Investigator skips this directory">archived</span>
+                    : <span className={`badge ${p.status === "onboarded" ? "b-ok" : "b-run"}`}>{p.status}</span>}
                 </span>
               </div>
               <div className="muted" style={{ fontSize: 12, marginTop: 8 }}>
