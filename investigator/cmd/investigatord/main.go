@@ -53,7 +53,7 @@ func registerProbes(nc *nats.Conn) {
 			return map[string]any{"running": running, "services": services, "docker_available": docker}
 		},
 		"libs": func(p facts.Project) map[string]any {
-			return map[string]any{"libraries": scan.Libs(p.Path, 40)}
+			return map[string]any{"libraries": scan.Libs(p.Path, 200)}
 		},
 		"docker": func(p facts.Project) map[string]any {
 			hasDockerfile, images := scan.Docker(p.Path)

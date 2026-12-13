@@ -44,28 +44,62 @@ var techKeywords = map[string]string{
 	"prometheus": "prometheus", "grafana": "grafana", "keycloak": "keycloak",
 }
 
-func Techs(root string) []string {
-	set := map[string]bool{}
-	if exists(root, "go.mod") {
+// projectDir is a discovered directory that may hold a manifest (the root, or a bounded subproject).
+type projectDir struct{ abs, rel string }
+
+// projectDirs returns the root plus bounded (depth<=2) subdirectories, skipping vendored/hidden
+// trees, so probes see monorepo subprojects (backend/, frontend/, services/*) and not just the root.
+func projectDirs(root string) []projectDir {
+	dirs := []projectDir{{abs: root, rel: "."}}
+	const maxDepth = 2
+	count := 0
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() || path == root {
+			return nil
+		}
+		name := d.Name()
+		if skipDirs[name] || strings.HasPrefix(name, ".") {
+			return filepath.SkipDir
+		}
+		rel, _ := filepath.Rel(root, path)
+		if len(strings.Split(rel, string(os.PathSeparator))) > maxDepth {
+			return filepath.SkipDir
+		}
+		count++
+		if count > 400 {
+			return filepath.SkipAll
+		}
+		dirs = append(dirs, projectDir{abs: path, rel: rel})
+		return nil
+	})
+	return dirs
+}
+
+func langsInDir(dir string, set map[string]bool) {
+	if exists(dir, "go.mod") {
 		set["go"] = true
 	}
-	if exists(root, "package.json") {
+	if exists(dir, "package.json") {
 		set["node"] = true
 	}
-	if exists(root, "pyproject.toml") || exists(root, "requirements.txt") {
+	if exists(dir, "pyproject.toml") || exists(dir, "requirements.txt") {
 		set["python"] = true
 	}
-	if exists(root, "Cargo.toml") {
+	if exists(dir, "Cargo.toml") {
 		set["rust"] = true
 	}
-	if exists(root, "pom.xml") || exists(root, "build.gradle") {
+	if exists(dir, "pom.xml") || exists(dir, "build.gradle") {
 		set["java"] = true
 	}
-	hasCompose := false
-	for _, c := range composeFiles {
-		if exists(root, c) {
-			hasCompose = true
-			if b, err := os.ReadFile(filepath.Join(root, c)); err == nil {
+}
+
+func Techs(root string) []string {
+	set := map[string]bool{}
+	for _, pd := range projectDirs(root) {
+		langsInDir(pd.abs, set)
+		for _, c := range composeFiles {
+			if b, err := os.ReadFile(filepath.Join(pd.abs, c)); err == nil {
+				set["docker"] = true
 				text := strings.ToLower(string(b))
 				for kw, tech := range techKeywords {
 					if strings.Contains(text, kw) {
@@ -74,9 +108,9 @@ func Techs(root string) []string {
 				}
 			}
 		}
-	}
-	if exists(root, "Dockerfile") || hasCompose {
-		set["docker"] = true
+		if exists(pd.abs, "Dockerfile") {
+			set["docker"] = true
+		}
 	}
 	return sortedKeys(set)
 }
@@ -184,43 +218,151 @@ func Readme(root string, limit int) string {
 
 // ---- libraries ----------------------------------------------------------------------
 
-var goRequire = regexp.MustCompile(`^\s*([\w./-]+)\s+v[\w.\-+]+`)
+var (
+	goRequire = regexp.MustCompile(`^\s*([\w./-]+)\s+v[\w.\-+]+`)
+	reqSplit  = regexp.MustCompile(`[=<>!~\[ ;]`)
+	pyMainDep = regexp.MustCompile(`\bdependencies\s*=\s*\[`)
+	pyArrayAt = regexp.MustCompile(`=\s*\[`)
+	pyQuoted  = regexp.MustCompile(`"([^"]+)"|'([^']+)'`)
+)
+
+// matchBracket returns the content between the '[' at index open and its matching ']' (depth-aware,
+// quote-aware so brackets inside strings like "psycopg[binary,pool]" don't close the array early),
+// plus the index just past the closing ']'.
+func matchBracket(text string, open int) (inner string, end int) {
+	depth := 0
+	var inStr byte
+	for i := open; i < len(text); i++ {
+		c := text[i]
+		if inStr != 0 {
+			if c == inStr {
+				inStr = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			inStr = c
+		case '[':
+			depth++
+		case ']':
+			if depth--; depth == 0 {
+				return text[open+1 : i], i + 1
+			}
+		}
+	}
+	return "", len(text)
+}
+
+// parsePyproject extracts dependency names from PEP 621 [project].dependencies, every array under
+// [project.optional-dependencies], and a [tool.poetry.dependencies] table. Regex-only (no TOML dep).
+func parsePyproject(b []byte) []string {
+	text := string(b)
+	seen := map[string]bool{}
+	var out []string
+	add := func(raw string) {
+		name := strings.TrimSpace(reqSplit.Split(strings.TrimSpace(raw), 2)[0])
+		if name == "" || strings.EqualFold(name, "python") || seen[name] {
+			return
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	grabQuoted := func(block string) {
+		for _, q := range pyQuoted.FindAllStringSubmatch(block, -1) {
+			s := q[1]
+			if s == "" {
+				s = q[2]
+			}
+			add(s)
+		}
+	}
+	if loc := pyMainDep.FindStringIndex(text); loc != nil {
+		inner, _ := matchBracket(text, loc[1]-1)
+		grabQuoted(inner)
+	}
+	if i := strings.Index(text, "[project.optional-dependencies]"); i >= 0 {
+		sec := text[i:]
+		if j := strings.Index(sec[1:], "\n["); j >= 0 {
+			sec = sec[:j+1]
+		}
+		for _, loc := range pyArrayAt.FindAllStringIndex(sec, -1) {
+			inner, _ := matchBracket(sec, loc[1]-1)
+			grabQuoted(inner)
+		}
+	}
+	if i := strings.Index(text, "[tool.poetry.dependencies]"); i >= 0 {
+		sec := text[i+len("[tool.poetry.dependencies]"):]
+		if j := strings.Index(sec, "\n["); j >= 0 {
+			sec = sec[:j]
+		}
+		for _, line := range strings.Split(sec, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if eq := strings.Index(line, "="); eq > 0 {
+				add(line[:eq])
+			}
+		}
+	}
+	return out
+}
+
+// libsInDir reads dependency manifests in one directory, prefixing each lib with its subpath
+// when the directory is not the project root (so a monorepo's backend/ and frontend/ stay distinct).
+func libsInDir(dir, rel string) []string {
+	prefix := ""
+	if rel != "." {
+		prefix = rel + ": "
+	}
+	var out []string
+	add := func(name string) {
+		if name != "" {
+			out = append(out, prefix+name)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "go.mod")); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			if m := goRequire.FindStringSubmatch(line); m != nil && strings.Contains(m[1], "/") {
+				add(m[1])
+			}
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "package.json")); err == nil {
+		var pkg struct {
+			Deps map[string]string `json:"dependencies"`
+			Dev  map[string]string `json:"devDependencies"`
+		}
+		if json.Unmarshal(b, &pkg) == nil {
+			for k := range pkg.Deps {
+				add(k)
+			}
+			for k := range pkg.Dev {
+				add(k)
+			}
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "pyproject.toml")); err == nil {
+		for _, name := range parsePyproject(b) {
+			add(name)
+		}
+	} else if b, err := os.ReadFile(filepath.Join(dir, "requirements.txt")); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			add(reqSplit.Split(line, 2)[0])
+		}
+	}
+	return out
+}
 
 func Libs(root string, max int) []string {
 	var libs []string
-	switch {
-	case exists(root, "go.mod"):
-		if b, err := os.ReadFile(filepath.Join(root, "go.mod")); err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
-				if m := goRequire.FindStringSubmatch(line); m != nil && strings.Contains(m[1], "/") {
-					libs = append(libs, m[1])
-				}
-			}
-		}
-	case exists(root, "package.json"):
-		if b, err := os.ReadFile(filepath.Join(root, "package.json")); err == nil {
-			var pkg struct {
-				Deps map[string]string `json:"dependencies"`
-			}
-			if json.Unmarshal(b, &pkg) == nil {
-				for k := range pkg.Deps {
-					libs = append(libs, k)
-				}
-			}
-		}
-	case exists(root, "requirements.txt"):
-		if b, err := os.ReadFile(filepath.Join(root, "requirements.txt")); err == nil {
-			for _, line := range strings.Split(string(b), "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" || strings.HasPrefix(line, "#") {
-					continue
-				}
-				name := regexp.MustCompile(`[=<>!~\[ ]`).Split(line, 2)[0]
-				if name != "" {
-					libs = append(libs, name)
-				}
-			}
-		}
+	for _, pd := range projectDirs(root) {
+		libs = append(libs, libsInDir(pd.abs, pd.rel)...)
 	}
 	sort.Strings(libs)
 	if len(libs) > max {

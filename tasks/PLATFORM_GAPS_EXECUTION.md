@@ -1,0 +1,74 @@
+# Platform Gaps — Execution Plan
+
+Goal: close the gaps that keep PAA an *advisory* tool and move it toward a real
+*development platform*. Ordered by (unblocks-others × cheapness) then reliability then size.
+
+Protocol: implement one item → re-run its **Done-check** → record evidence here → only then next.
+No item is DONE without executed evidence (§29 / AGENTS.md).
+
+Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard pages, executions API).
+
+---
+
+## Order
+
+### 1. Probe: multi-subdir + pyproject libraries  (gap A1+A2)  — status: ✅ DONE (2026-12-13)
+- **Why first**: cheapest, unblocks A4/C4; today PAA is blind to its own deps.
+- **Change**: `investigator/internal/scan.go` `Libs()` (and tech/lang detection) descend one
+  level into common subproject dirs (`backend/`, `frontend/`, `api/`, `web/`, `server/`, `cmd/`,
+  services) with a bounded depth + skipDirs; add `pyproject.toml` parsing ([project.dependencies]
+  + known PEP 621 / poetry tables); tag each lib with its subpath.
+- **Done-check**:
+  - `curl .../projects` → ProvengoAutoAgents `facts.libs.libraries` is a non-empty list (pyproject deps).
+  - ProvengoManager `facts.libs.libraries` includes backend go.mod deps AND frontend package.json deps.
+  - System page "Facts by probe" `libs · 91` unchanged (no regression).
+  - Project detail → Libraries count > 0 for PAA and ProvengoManager.
+  - investigator Go tests/build green; no touch of unrelated host containers.
+- **Evidence (2026-12-13, live reprobe via supervisor reload)**:
+  - `scan.go`: `projectDirs` (depth<=2, skipDirs) + `langsInDir` + `libsInDir` (subpath-prefixed) +
+    `parsePyproject` (PEP 621 dependencies + optional-dependencies + poetry; `matchBracket` handles
+    `]` inside extras like `psycopg[binary,pool]`); `package.json` now reads devDependencies too.
+    Cap raised 40→200 in `main.go` so multi-service monorepos aren't truncated.
+  - PAA libs: None → **35** ((root) pyproject 24 + frontend 6 + investigator go.mod 5).
+  - ProvengoManager libs: None → **89 across 11 subprojects** (backend 20, frontend 30, collector,
+    e2e_tests, eventlogger, housekeeping, manual, metricsservice, speedserver, supervisor, wsservice).
+  - No regression: monitor facts_by_kind all 7 probes × 91; db 7/100; investigator instances 1.
+  - `go build`/`go vet` clean; `scan_test.go` 3 tests pass (monorepo subdirs, pyproject+poetry, vendored-skip).
+
+### 2. Populate capability profile from facts  (gap A4)  — status: TODO
+- **Why**: project.languages/frameworks/build_cmd/test_cmd never filled → UI all "—", agent routing blind.
+- **Change**: on onboard/refresh, map facts (`tech`, `libs`, `tests`, subdir detection from #1) into
+  the projects row (languages, frameworks, build_cmd, test_cmd).
+- **Done-check**:
+  - projects list: onboarded projects show non-empty Languages + Frameworks.
+  - ProvengoManager detail "Capability profile" shows Go/Next.js etc, not "—".
+  - pytest green.
+
+### 3. Execution reaper — kill stuck PENDING  (gap C2)  — status: TODO
+- **Why**: 5 PENDING stuck (oldest 2026-12-12 14:46); no timeout/retry → reliability hole.
+- **Change**: background sweep (or lifespan task) that transitions PENDING older than a TTL to
+  FAILED (reason=timeout); guard new runs with a deadline. Config via settings.
+- **Done-check**:
+  - the 5 current stale pendings resolved (FAILED/timeout), not silently deleted.
+  - unit test: a run past TTL auto-transitions.
+  - Overview "Awaiting approval"/pending counts reflect reality.
+
+### 4. Workflows gallery: add debate + decomposition  (gap B/C5)  — status: TODO
+- **Why**: both exist in API, invisible in /workflows (shows only 3 of 5). Cheap UI + favicon nit.
+- **Change**: render debate + dynamic-decomposition DAGs in `frontend/app/workflows`; add favicon.
+- **Done-check**: /workflows shows 5 DAGs incl debate + decomposition; favicon 404 gone (console clean).
+
+### 5. Close the loop — apply change back to the repo  (gap C1)  — status: TODO (DESIGN FIRST)
+- **Why**: biggest. Pipeline writes to `workspaces/`, nothing lands in the project repo → advisory only.
+- **Change (design before code)**: pipeline/council output → a git branch + diff inside a clone of the
+  target project, HITL-gated, **never auto-push/merge** (human approval required; honors AGENTS.md).
+  Surface the diff + "create branch/PR" as an explicit, approved action.
+- **Done-check** (to refine at design): run pipeline vs a project → produces a reviewable branch/diff
+  in that project's workspace, gated; no push without explicit human approval.
+
+---
+
+## Known-deferred (NOT in scope — do not relist as new gaps)
+- MCP adapters (user-deferred, phase4-backlog)
+- raw external API keys (OpenAI/Anthropic/Google)
+- Gemini CLI (unsupported)
