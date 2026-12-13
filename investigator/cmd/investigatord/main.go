@@ -4,16 +4,16 @@
 //
 //	mapper  — scan the projects root, publish discovered + periodic refresh
 //	probes  — tech/runtime/libs/docker/readme/git, each publishes paa.project.fact.<kind>
-//	sink    — the single DB writer: fact.* -> POST to the PAA API data layer
-//	all     — run everything in one process (default; still decoupled over NATS)
+//	all     — run mapper + probes in one process (default; still decoupled over NATS)
+//
+// The DB writer (sink) lives in the PAA API now: a Python NATS consumer on
+// paa.project.fact.* that persists through the data layer (ADR-0004).
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"flag"
 	"log"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
@@ -111,41 +111,6 @@ func runMapper(nc *nats.Conn) {
 	log.Printf("mapper watching %s every %s", root, interval)
 }
 
-// ---- sink (single DB writer, via the PAA API data layer) ----------------------------
-
-func runSink(nc *nats.Conn) {
-	apiBase := env("PAA_API", "http://127.0.0.1:8100")
-	token := os.Getenv("AGENT_BRIDGE_TOKEN")
-	client := &http.Client{Timeout: 10 * time.Second}
-	// Queue group "sink": with several investigatord copies alive, each fact is
-	// written once (by one sink), not once per copy. Guards the single-writer invariant.
-	_, err := nc.QueueSubscribe(bus.SubjFactAll, "sink", func(m *nats.Msg) {
-		var f facts.Fact
-		if json.Unmarshal(m.Data, &f) != nil || f.Path == "" {
-			return
-		}
-		body, _ := json.Marshal(map[string]any{
-			"path": f.Path, "name": f.Project, "kind": f.Kind, "data": f.Data, "ts": f.TS,
-		})
-		req, _ := http.NewRequest(http.MethodPost, apiBase+"/api/v1/internal/project-facts", bytes.NewReader(body))
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Internal-Token", token)
-		resp, err := client.Do(req)
-		if err != nil {
-			log.Printf("sink POST %s/%s: %v", f.Project, f.Kind, err)
-			return
-		}
-		resp.Body.Close()
-		if resp.StatusCode >= 300 {
-			log.Printf("sink %s/%s -> HTTP %d", f.Project, f.Kind, resp.StatusCode)
-		}
-	})
-	if err != nil {
-		log.Fatalf("sink subscribe: %v", err)
-	}
-	log.Printf("sink writing facts -> %s", apiBase)
-}
-
 // ---- main ---------------------------------------------------------------------------
 
 func main() {
@@ -159,16 +124,16 @@ func main() {
 	defer nc.Drain()
 	log.Printf("investigatord role=%s connected to %s", *role, bus.URL())
 
+	// The sink (NATS fact.* -> Postgres) now lives in the PAA API as an in-process
+	// Python consumer (ADR-0004): one owner of the schema, pooled writes, no HTTP
+	// hop. investigatord is read-only: it maps projects and runs probes.
 	switch *role {
 	case "mapper":
 		runMapper(nc)
 	case "probes":
 		registerProbes(nc)
-	case "sink":
-		runSink(nc)
 	case "all":
 		registerProbes(nc)
-		runSink(nc)
 		runMapper(nc) // publish after subscribers are registered
 	default:
 		log.Fatalf("unknown role: %s", *role)

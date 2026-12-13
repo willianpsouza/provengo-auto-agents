@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from fastapi import FastAPI, Header, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
@@ -37,7 +37,30 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from provengo.observability.tracing import init_tracing
     init_tracing(s)
     log.info("api.startup", env=s.env, port=s.api_port)
+
+    # Investigator sink (ADR-0004): consume project facts off NATS and persist
+    # them here, through the data layer, on a pooled connection.
+    sink_stop = asyncio.Event()
+    sink_task: asyncio.Task[None] | None = None
+    if s.investigator_sink_enabled:
+        from provengo import sink as sink_mod
+
+        async def _run_sink() -> None:
+            try:
+                await sink_mod.run(s, sink_stop)
+            except Exception:  # noqa: BLE001 — sink failure must not crash the API
+                log.exception("sink.crashed")
+
+        sink_task = asyncio.create_task(_run_sink())
+
     yield
+
+    sink_stop.set()
+    if sink_task is not None:
+        try:
+            await asyncio.wait_for(sink_task, timeout=5)
+        except (TimeoutError, asyncio.CancelledError):
+            sink_task.cancel()
     log.info("api.shutdown")
 
 
@@ -386,27 +409,6 @@ async def list_projects_route() -> list[dict[str, Any]]:
     for p in projects:
         p["facts"] = facts.get(p["path"], {})
     return projects
-
-
-class FactIn(BaseModel):
-    path: str
-    name: str | None = None
-    kind: str
-    data: dict[str, Any] = {}
-    ts: str | None = None
-
-
-@app.post("/api/v1/internal/project-facts")
-async def ingest_fact(body: FactIn,
-                      x_internal_token: str | None = Header(default=None)) -> dict[str, bool]:
-    """Single-writer sink target (ADR-0004). Token-gated, localhost-only."""
-    s = get_settings()
-    if not s.agent_bridge_token or x_internal_token != s.agent_bridge_token:
-        raise HTTPException(status_code=401, detail="bad or missing X-Internal-Token")
-    await fact_repo.upsert_fact(s.database_url, body.path, body.kind, body.name,
-                                body.data, body.ts)
-    metrics.facts_ingested_total.labels(kind=body.kind).inc()
-    return {"ok": True}
 
 
 @app.post("/api/v1/projects")

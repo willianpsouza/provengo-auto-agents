@@ -31,12 +31,15 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-provengo}:${POSTGRES_PASSWORD:-provengo_local_dev}@postgres:5432/${POSTGRES_DB:-provengo}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      NATS_URL: ${API_NATS_URL:-nats://nats:4222}
     ports:
       - "127.0.0.1:${API_PORT:-8100}:8100"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
       postgres:
+        condition: service_healthy
+      nats:
         condition: service_healthy
     volumes:
       - ./src:/app/src:ro

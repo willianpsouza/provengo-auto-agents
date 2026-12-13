@@ -21,6 +21,13 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
     )
 
+    # Investigator bus (ADR-0004). The sink is an in-API NATS consumer: it
+    # subscribes to project facts and persists them through the data layer with a
+    # pooled connection — no HTTP hop, one Python owner of the schema.
+    nats_url: str = Field(default="nats://nats:4222", alias="NATS_URL")
+    investigator_sink_enabled: bool = Field(default=True,
+                                            alias="INVESTIGATOR_SINK_ENABLED")
+
     # API
     api_host: str = Field(default="0.0.0.0", alias="API_HOST")
     api_port: int = Field(default=8100, alias="API_PORT")

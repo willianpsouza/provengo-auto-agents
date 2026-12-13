@@ -11,17 +11,27 @@ async def _conn(database_url: str) -> psycopg.AsyncConnection:
     return await psycopg.AsyncConnection.connect(database_url, autocommit=True)
 
 
+_UPSERT_SQL = (
+    "INSERT INTO project_facts (path, kind, name, data, observed_at) "
+    "VALUES (%s,%s,%s,%s,%s) "
+    "ON CONFLICT (path, kind) DO UPDATE SET "
+    "data=EXCLUDED.data, name=EXCLUDED.name, observed_at=EXCLUDED.observed_at, "
+    "updated_at=now()"
+)
+
+
+async def upsert_fact_conn(conn: psycopg.AsyncConnection, path: str, kind: str,
+                           name: str | None, data: dict[str, Any],
+                           observed_at: str | None) -> None:
+    """Upsert on a caller-owned connection — lets the sink reuse a pooled
+    connection instead of opening one per fact."""
+    await conn.execute(_UPSERT_SQL, (path, kind, name, Jsonb(data), observed_at))
+
+
 async def upsert_fact(database_url: str, path: str, kind: str, name: str | None,
                       data: dict[str, Any], observed_at: str | None) -> None:
     async with await _conn(database_url) as conn:
-        await conn.execute(
-            "INSERT INTO project_facts (path, kind, name, data, observed_at) "
-            "VALUES (%s,%s,%s,%s,%s) "
-            "ON CONFLICT (path, kind) DO UPDATE SET "
-            "data=EXCLUDED.data, name=EXCLUDED.name, observed_at=EXCLUDED.observed_at, "
-            "updated_at=now()",
-            (path, kind, name, Jsonb(data), observed_at),
-        )
+        await upsert_fact_conn(conn, path, kind, name, data, observed_at)
 
 
 async def facts_for_name(database_url: str, name: str) -> dict[str, Any]:

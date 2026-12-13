@@ -67,9 +67,14 @@ share one shape: read-only host inspection of a project → one structured fact.
   any committed coverage artifact; does NOT run tests). Each subscribes to discovered/refresh,
   does its one job, publishes `paa.project.fact.<kind> {project,data,ts,source}`. **Probes never
   write the DB.**
-- **sink** — the single DB writer: subscribes `paa.project.fact.*`, validates, persists through
-  PAA's data layer (one owner of Postgres: `project_facts` + projection onto `projects`). The
-  broker absorbs bursts (backpressure); Postgres sees one writer, not N.
+- **sink** — the single DB writer, and the one component that touches Postgres for facts. It is
+  an **in-process NATS consumer on the PAA API** (`src/provengo/sink`): subscribes
+  `paa.project.fact.*` in queue group `sink`, validates, and persists through PAA's data layer on
+  a **pooled** connection (one owner of Postgres: `project_facts` + projection onto `projects`).
+  The broker absorbs bursts (backpressure); Postgres sees one writer, not N. Keeping the sink in
+  the API — not in the Go `investigatord` — means one language owns the schema, there is no HTTP
+  write hop, and a persistent pool replaces connect-per-fact (the ceiling at hundreds of
+  projects). `investigatord` is therefore read-only: mapper + probes, never a DB client.
 - One contract `probe(project) -> fact{kind,data}`; adding a probe needs no change to the others
   (mirrors PAA's config-driven agent roster and the Virtue Tree judge/worker guardians).
 - **Virtue Tree link:** guardian-probes (tests+coverage, operational limits) produce facts the
