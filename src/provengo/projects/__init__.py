@@ -23,7 +23,7 @@ log = get_logger("projects")
 
 # Language tech tokens (from the `tech` probe) → display names.
 _LANG_TECHS = {"go": "Go", "python": "Python", "rust": "Rust", "java": "Java",
-               "node": "TypeScript/JavaScript"}
+               "node": "TypeScript/JavaScript", "dart": "Dart"}
 # Library-name substrings (subpath prefix stripped) → framework display name.
 _FRAMEWORK_MARKERS = {
     "next": "Next.js", "react": "React", "@angular/core": "Angular", "vue": "Vue",

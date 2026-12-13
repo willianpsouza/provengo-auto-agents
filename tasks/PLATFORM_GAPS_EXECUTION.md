@@ -57,9 +57,14 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
 - **Follow-up (not a #2 bug)**: ProvengoDigitals stayed empty — it is Flutter/Dart; the `tech`/`libs`
   probes don't detect `pubspec.yaml`. Cheap probe-coverage gap → item 6 below.
 
-### 6. Probe coverage: Dart/Flutter (pubspec)  — status: TODO (small, from #2)
+### 6. Probe coverage: Dart/Flutter (pubspec)  — status: ✅ DONE (2026-12-13)
 - **Change**: `scan.go` detect Dart via `pubspec.yaml` (lang "dart"); parse its `dependencies:` for libs.
 - **Done-check**: ProvengoDigitals tech includes "dart"; libs non-empty; capability backfill populates it.
+- **Evidence (2026-12-13)**: `scan.go` `langsInDir` detects `pubspec.yaml`→dart; `parsePubspec` reads
+  dependencies + dev_dependencies (skips the flutter/flutter_test SDK pseudo-entries), indent-based,
+  no YAML dep. `profile_from_facts` maps dart→Dart. Live reprobe: ProvengoDigitals tech ['dart'],
+  8 libs (camera, flutter_tesseract_ocr, image, path_provider, …); after backfill languages ['Dart'].
+  **No onboarded project is left with an empty capability profile.** investigator tests 4 green.
 
 ### 3. Execution reaper — kill stuck PENDING  (gap C2)  — status: ✅ DONE (2026-12-13)
 - **Why**: 5 PENDING stuck (oldest 2026-12-12 14:46); no timeout/retry → reliability hole.

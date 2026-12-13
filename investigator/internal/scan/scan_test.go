@@ -103,6 +103,35 @@ func TestLibsMonorepoSubdirsPrefixedAndParsed(t *testing.T) {
 	}
 }
 
+func TestDartPubspec(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "pubspec.yaml", `name: myapp
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.0
+  provider: ^6.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  mockito: ^5.4.0
+`)
+	if !has(Techs(root), "dart") {
+		t.Errorf("Techs should detect dart; got %v", Techs(root))
+	}
+	got := Libs(root, 100)
+	for _, want := range []string{"http", "provider", "mockito"} {
+		if !has(got, want) {
+			t.Errorf("Libs missing pubspec dep %q; got %v", want, got)
+		}
+	}
+	for _, bad := range []string{"flutter", "flutter_test"} {
+		if has(got, bad) {
+			t.Errorf("Libs must skip SDK pseudo-dep %q; got %v", bad, got)
+		}
+	}
+}
+
 func TestParsePyprojectPoetry(t *testing.T) {
 	got := parsePyproject([]byte(`[tool.poetry.dependencies]
 python = "^3.12"

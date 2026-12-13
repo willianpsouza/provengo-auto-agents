@@ -91,6 +91,33 @@ func langsInDir(dir string, set map[string]bool) {
 	if exists(dir, "pom.xml") || exists(dir, "build.gradle") {
 		set["java"] = true
 	}
+	if exists(dir, "pubspec.yaml") {
+		set["dart"] = true
+	}
+}
+
+// parsePubspec reads dependency names from a Dart/Flutter pubspec.yaml (dependencies +
+// dev_dependencies), skipping the flutter/flutter_test SDK pseudo-entries. Indent-based, no YAML dep.
+func parsePubspec(b []byte) []string {
+	var out []string
+	inDeps := false
+	for _, raw := range strings.Split(string(b), "\n") {
+		line := strings.TrimRight(raw, "\r")
+		trimmed := strings.TrimLeft(line, " ")
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		if indent := len(line) - len(trimmed); indent == 0 {
+			key := strings.TrimSpace(strings.SplitN(line, ":", 2)[0])
+			inDeps = key == "dependencies" || key == "dev_dependencies"
+		} else if inDeps && indent == 2 {
+			name := strings.TrimSpace(strings.SplitN(trimmed, ":", 2)[0])
+			if name != "" && name != "flutter" && name != "flutter_test" {
+				out = append(out, name)
+			}
+		}
+	}
+	return out
 }
 
 func Techs(root string) []string {
@@ -354,6 +381,11 @@ func libsInDir(dir, rel string) []string {
 				continue
 			}
 			add(reqSplit.Split(line, 2)[0])
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "pubspec.yaml")); err == nil {
+		for _, name := range parsePubspec(b) {
+			add(name)
 		}
 	}
 	return out
