@@ -82,10 +82,15 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
   - `tests/integration/test_reaper.py`: old PENDING+RUNNING → FAILED; fresh PENDING + old
     AWAITING_APPROVAL spared; timeout event recorded. Full suite 44 green; no new lint.
 
-### 4. Workflows gallery: add debate + decomposition  (gap B/C5)  — status: TODO
+### 4. Workflows gallery: add debate + decomposition  (gap B/C5)  — status: ✅ DONE (2026-12-13)
 - **Why**: both exist in API, invisible in /workflows (shows only 3 of 5). Cheap UI + favicon nit.
 - **Change**: render debate + dynamic-decomposition DAGs in `frontend/app/workflows`; add favicon.
 - **Done-check**: /workflows shows 5 DAGs incl debate + decomposition; favicon 404 gone (console clean).
+- **Evidence (2026-12-13)**: the gallery is API-driven (`GET /api/v1/workflows`, static catalogue), so
+  the fix was server-side — added `debate` (start→propose→rebut→arbiter→human_approval→end, with the
+  arbiter→propose round loop) and `decomposition` (start→plan→worker·1/2/3→aggregate→end) graphs.
+  `frontend/app/icon.svg` added (Next app-router auto-wires the favicon). Browser: /workflows renders
+  all 5 DAGs; console 0 errors on both home and /workflows (the /favicon.ico 404 is gone).
 
 ### 5. Close the loop — apply change back to the repo  (gap C1)  — status: TODO (DESIGN FIRST)
 - **Why**: biggest. Pipeline writes to `workspaces/`, nothing lands in the project repo → advisory only.
