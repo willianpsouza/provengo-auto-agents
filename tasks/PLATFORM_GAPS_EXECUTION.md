@@ -35,7 +35,7 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
   - No regression: monitor facts_by_kind all 7 probes × 91; db 7/100; investigator instances 1.
   - `go build`/`go vet` clean; `scan_test.go` 3 tests pass (monorepo subdirs, pyproject+poetry, vendored-skip).
 
-### 2. Populate capability profile from facts  (gap A4)  — status: TODO
+### 2. Populate capability profile from facts  (gap A4)  — status: ✅ DONE (2026-12-13)
 - **Why**: project.languages/frameworks/build_cmd/test_cmd never filled → UI all "—", agent routing blind.
 - **Change**: on onboard/refresh, map facts (`tech`, `libs`, `tests`, subdir detection from #1) into
   the projects row (languages, frameworks, build_cmd, test_cmd).
@@ -43,6 +43,23 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
   - projects list: onboarded projects show non-empty Languages + Frameworks.
   - ProvengoManager detail "Capability profile" shows Go/Next.js etc, not "—".
   - pytest green.
+- **Evidence (2026-12-13)**:
+  - `projects/__init__.py`: `profile_from_facts(facts)` derives languages (tech langs), frameworks
+    (lib-name markers, subpath-prefix stripped), build/test cmds (tests.frameworks → else language),
+    summary (readme); hooked into `import_existing_tree` → `repo.save_capability` (light update, does
+    not touch status/onboarded_by). `repo.save_capability` added.
+  - Backfilled all 18 tree-imported projects via re-running POST /projects/onboard-existing-trees
+    (idempotent) after an API restart (container has no --reload; src mounted ro).
+  - 18/18 populated. ProvengoManager: Go, TypeScript/JavaScript · Next.js, React, TailwindCSS,
+    Zustand, chi · build `go build ./...` test `go test ./...`. ProvengoPay also Rust.
+  - UI binding unchanged (`proj.languages?.join(", ") || "—"`) → now renders values.
+  - 5 unit tests (`tests/unit/test_profile_from_facts.py`); full suite 43 green; ruff clean.
+- **Follow-up (not a #2 bug)**: ProvengoDigitals stayed empty — it is Flutter/Dart; the `tech`/`libs`
+  probes don't detect `pubspec.yaml`. Cheap probe-coverage gap → item 6 below.
+
+### 6. Probe coverage: Dart/Flutter (pubspec)  — status: TODO (small, from #2)
+- **Change**: `scan.go` detect Dart via `pubspec.yaml` (lang "dart"); parse its `dependencies:` for libs.
+- **Done-check**: ProvengoDigitals tech includes "dart"; libs non-empty; capability backfill populates it.
 
 ### 3. Execution reaper — kill stuck PENDING  (gap C2)  — status: TODO
 - **Why**: 5 PENDING stuck (oldest 2026-12-12 14:46); no timeout/retry → reliability hole.

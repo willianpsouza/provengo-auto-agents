@@ -13,12 +13,77 @@ from typing import Any
 
 from provengo import virtue_tree as vt
 from provengo.observability.logging import get_logger
+from provengo.persistence.repositories import project_facts as facts_repo
 from provengo.persistence.repositories import projects as repo
 from provengo.persistence.repositories import virtue_tree as vt_repo
 from provengo.providers.agent_runtime import bridge_client
 from provengo.settings import Settings
 
 log = get_logger("projects")
+
+# Language tech tokens (from the `tech` probe) → display names.
+_LANG_TECHS = {"go": "Go", "python": "Python", "rust": "Rust", "java": "Java",
+               "node": "TypeScript/JavaScript"}
+# Library-name substrings (subpath prefix stripped) → framework display name.
+_FRAMEWORK_MARKERS = {
+    "next": "Next.js", "react": "React", "@angular/core": "Angular", "vue": "Vue",
+    "svelte": "Svelte", "tailwindcss": "TailwindCSS", "zustand": "Zustand",
+    "fastapi": "FastAPI", "django": "Django", "flask": "Flask", "starlette": "Starlette",
+    "langgraph": "LangGraph", "express": "Express", "@nestjs/core": "NestJS",
+    "github.com/go-chi/chi": "chi", "github.com/gin-gonic/gin": "Gin",
+    "github.com/labstack/echo": "Echo", "github.com/gofiber/fiber": "Fiber",
+    "spring-boot": "Spring Boot", "actix-web": "Actix",
+}
+# First matching test framework (from the `tests` probe) → (build_cmd, test_cmd).
+_CMDS_BY_TEST_FW = {
+    "go test": ("go build ./...", "go test ./..."),
+    "pytest": (None, "pytest"),
+    "jest/vitest": ("npm run build", "npm test"),
+    "cargo test": ("cargo build", "cargo test"),
+}
+_CMDS_BY_LANG = {
+    "go": ("go build ./...", "go test ./..."),
+    "node": ("npm run build", "npm test"),
+    "python": (None, "pytest"),
+    "rust": ("cargo build", "cargo test"),
+    "java": ("mvn -q -DskipTests package", "mvn test"),
+}
+
+
+def profile_from_facts(facts: dict[str, Any]) -> dict[str, Any]:
+    """Derive a capability profile from investigator facts ({kind: data}) — cheap, no agent run.
+    Heuristic defaults the onboarding agent would refine; good enough for stack-aware routing."""
+    techs = (facts.get("tech") or {}).get("technologies") or []
+    libs = (facts.get("libs") or {}).get("libraries") or []
+    test_fws = (((facts.get("tests") or {}).get("tests")) or {}).get("frameworks") or []
+
+    languages = [_LANG_TECHS[t] for t in techs if t in _LANG_TECHS]
+
+    frameworks: list[str] = []
+    bare = [ln.split(": ", 1)[-1] for ln in libs]  # strip "subdir: " prefix
+    for marker, display in _FRAMEWORK_MARKERS.items():
+        if display not in frameworks and any(marker in b for b in bare):
+            frameworks.append(display)
+
+    build_cmd = test_cmd = None
+    for fw in test_fws:
+        if fw in _CMDS_BY_TEST_FW:
+            build_cmd, test_cmd = _CMDS_BY_TEST_FW[fw]
+            break
+    if test_cmd is None:
+        for lang in ("go", "node", "python", "rust", "java"):
+            if lang in techs:
+                build_cmd, test_cmd = _CMDS_BY_LANG[lang]
+                break
+
+    return {
+        "languages": languages,
+        "frameworks": sorted(frameworks),
+        "build_cmd": build_cmd,
+        "test_cmd": test_cmd,
+        "summary": (facts.get("readme") or {}).get("description") or None,
+        "derived_from": "facts",
+    }
 
 _PROFILE_KEYS = ("languages", "frameworks", "build_cmd", "test_cmd", "entrypoints",
                  "summary", "how_paa_can_help", "key_files")
@@ -127,6 +192,14 @@ async def import_existing_tree(settings: Settings, name: str) -> dict[str, Any]:
     proj = await repo.create_project(settings.database_url, name, name)
     await vt_repo.upsert_tree(settings.database_url, proj["id"], tree)
     await repo.set_status(settings.database_url, proj["id"], "onboarded")
+    # Capability profile from investigator facts (cheap, no agent) so languages/frameworks/
+    # build+test commands are populated for stack-aware routing — not left empty like before.
+    facts = await facts_repo.facts_for_name(settings.database_url, name)
+    cap = profile_from_facts(facts) if facts else {}
+    if facts:
+        await repo.save_capability(settings.database_url, proj["id"], cap)
     faces = len({b["face"] for b in tree["branches"]["items"]})
-    log.info("project.tree_imported", name=name, project_id=proj["id"], faces=faces)
-    return {"ok": True, "present": True, "project_id": proj["id"], "faces": faces}
+    log.info("project.tree_imported", name=name, project_id=proj["id"], faces=faces,
+             languages=cap.get("languages"), frameworks=cap.get("frameworks"))
+    return {"ok": True, "present": True, "project_id": proj["id"], "faces": faces,
+            "capability": cap}

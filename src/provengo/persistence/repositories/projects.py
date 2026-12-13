@@ -59,6 +59,27 @@ async def set_status(database_url: str, project_id: str, status: str) -> None:
             (status, project_id))
 
 
+async def save_capability(database_url: str, project_id: str, profile: dict[str, Any]) -> None:
+    """Populate the capability columns from an investigator-derived profile WITHOUT
+    touching status / onboarded_by / onboarded_at — used to backfill projects that were
+    light-imported (virtue tree only) and never ran the heavy onboarding agent."""
+    async with await _conn(database_url) as conn:
+        await conn.execute(
+            "UPDATE projects SET languages=%s, frameworks=%s, build_cmd=%s, test_cmd=%s, "
+            "summary=COALESCE(%s, summary), "
+            "profile=COALESCE(profile, '{}'::jsonb) || %s, updated_at=now() WHERE id=%s",
+            (
+                list(profile.get("languages") or []),
+                list(profile.get("frameworks") or []),
+                profile.get("build_cmd"),
+                profile.get("test_cmd"),
+                profile.get("summary"),
+                Jsonb({"capability_from_facts": profile}),
+                project_id,
+            ),
+        )
+
+
 async def save_onboarding(database_url: str, project_id: str, profile: dict[str, Any],
                           onboarded_by: str) -> None:
     async with await _conn(database_url) as conn:
