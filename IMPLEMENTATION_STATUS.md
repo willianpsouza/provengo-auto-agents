@@ -2,7 +2,7 @@
 
 Authoritative record of ACTUAL progress (§29). No criterion marked done without evidence.
 
-Last updated: 2026-12-12.
+Last updated: 2026-12-13.
 
 ## Scope (user-approved)
 Local-first vertical slice + Demo 1. Containerized app, host Ollama, codex/claude as agent
@@ -69,12 +69,38 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
       independent + isolated, in parallel (codex 15.9s, claude 32.2s, llama 34.9s); consolidation on
       local Llama (neutral, free); HITL → COMPLETED. Falls back to local-model diversity if no runtimes.
 
+## Platform layer — post-foundation (2026-12-13)
+Beyond the phased slice: PAA becoming a development platform over the user's real portfolio
+(91 repos under ~/Programas). Backlog `tasks/PLATFORM_GAPS_EXECUTION.md` — 6/6 closed + homologated.
+
+| # | Capability | Status | Evidence |
+|---|-----------|--------|----------|
+| — | **Go investigator** (ADR-0004) | ✅ DONE | module `provengo/investigator`; probes tech/runtime/libs/docker/readme/git/tests publish `paa.project.fact.<kind>` to NATS; in-API sink → Postgres (pooled); mapper refreshes 90s + emits `discovered` on boot. `make run-dev` runs the legion under a Go bridge-supervisor (watch+reload). |
+| 1 | Monorepo-aware libs/tech probe | ✅ DONE | walks root + subdirs (depth≤2), prefixes libs by subpath; parses go.mod/package.json/pyproject(PEP621+poetry, bracket-aware)/requirements. Live: PAA None→35, ProvengoManager None→**89** across 11 subprojects. `945d1bf` |
+| 2 | Capability profile from facts | ✅ DONE | languages/frameworks/build_cmd/test_cmd/summary derived from probe facts (`profile_from_facts`), persisted via `save_capability` (no status clobber). **Every onboarded project populated** (18/18 + Dart). `9b6b702` |
+| 3 | Execution reaper (TTL) | ✅ DONE | `fail_stale` flips PENDING/RUNNING past `execution_ttl_seconds` → FAILED + timeout event; excludes AWAITING_APPROVAL (HITL safe); lifespan background task; metric `executions_reaped_total`. Integration test. `b45b17b` |
+| 4 | Workflows gallery | ✅ DONE | GET /api/v1/workflows catalogue + dashboard SVG DAGs for 5 workflows (single-agent, engineering-council, software-pipeline, **debate**, **decomposition**); favicon. `3b13462` |
+| 5 | **Close the loop** — reviewable change | ✅ DONE | project-change workflow: offline clone (confined to WORKSPACES, branch `paa/<exec8>`) → spec → codex codegen → single-module Go build/test gate (go.work multi-module = "not verified", never a faked pass) → commit → CHANGE.diff artifact. **B2 apply**: `git fetch` lands a LOCAL branch ref in the real repo — no push, no checkout, working tree untouched, reversible. Bridge: /project/clone, /workspace/commit-diff, /project/land-branch. API: /projects/{id}/propose-change + /apply-change. UI: "Propose code change" + gated Apply. Validated real on GoObjectStorage3 (codex found real /health+/ready, generated docs/HEALTH.md, COMPLETED, clean diff); test branch/workspaces cleaned up after. `2265a73` |
+| 6 | Dart/Flutter probe | ✅ DONE | scan.go detects pubspec.yaml→dart; `parsePubspec` reads deps+dev_deps (skips flutter SDK pseudo-entries). ProvengoDigitals tech ['dart'], 8 libs, languages ['Dart']. `f7b5369` |
+
+Also this session: executions reaper + orphan-reap for scale; System monitor page (investigator load, PG pool, facts-by-probe); project capability derivation wired into onboarding.
+
+**E2E homologation (2026-12-13, live backend, browser):** Overview · Projects · Project-detail ·
+System · Workflows all render with correct data, **0 console errors**. System: 1 investigator
+healthy, 91 projects, 637 facts (fresh), PG 7/100, 22ms latency, 7 probes × 91. Full pytest 44 green;
+investigator go build/vet/test green.
+
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
 - Go build/test now runs in an ephemeral hardened golang container orchestrated by the host bridge
   (no-net default, read-only rootfs, non-root, mem/cpu/pids capped, offline host modcache mounted
   ro). SANDBOX_MODE=auto|host|container. No DinD in the app, by design.
 - MCP adapters not yet implemented (deferred by user; Phase 4 to resume — see phase4-backlog).
+- project-change gate (item #5): generic build/test only for single-module Go. go.work multi-module
+  and non-Go projects are reported "not verified" (diff still produced); wiring the project's own
+  build_cmd/test_cmd (from #2 capability profile) is deferred. B3 (open a PR to a remote) deferred.
+- Dart/Flutter (#6): language + libraries detected; Flutter framework is not separately flagged
+  (avoids false positives on pure-Dart projects).
 
 ## Blockers / pending authorizations
 - External provider keys (OpenAI/Anthropic/Google) — enables Phase 2 real validation + Demo 2.
@@ -82,8 +108,9 @@ runtimes, external raw APIs deferred. See `tasks/FEASIBILITY.md`.
 - codex/claude host CLIs not reachable from app container — agent-runtime exec needs host bridge (deferred).
 
 ## Next steps
-1. Build image, `make up`, migrate, run unit+integration tests.
-2. Run architect single-agent against Demo 1 requirement (real qwen2.5:14b inference).
-3. Validate checkpoint persistence + restart recovery.
-4. Record benchmark results → benchmarks/LOCAL_INFERENCE.md.
-5. Expand Phase 3 (council, parallel, HITL) + Phase 5 dashboard.
+1. Generic build/test gate for multi-module (go.work) + non-Go projects, using each project's
+   build_cmd/test_cmd from the capability profile (#2).
+2. B3: open a pull request to a remote from an applied change (opt-in, human-gated).
+3. DB connection pool tuning for hundreds of projects (see investigator-scale memory).
+4. Next build candidate: CRM via the scaffold-from-zero flow.
+5. Resume Phase 4 MCP adapters when the user un-defers them.
