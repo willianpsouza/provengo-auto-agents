@@ -61,7 +61,7 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
 - **Change**: `scan.go` detect Dart via `pubspec.yaml` (lang "dart"); parse its `dependencies:` for libs.
 - **Done-check**: ProvengoDigitals tech includes "dart"; libs non-empty; capability backfill populates it.
 
-### 3. Execution reaper — kill stuck PENDING  (gap C2)  — status: TODO
+### 3. Execution reaper — kill stuck PENDING  (gap C2)  — status: ✅ DONE (2026-12-13)
 - **Why**: 5 PENDING stuck (oldest 2026-12-12 14:46); no timeout/retry → reliability hole.
 - **Change**: background sweep (or lifespan task) that transitions PENDING older than a TTL to
   FAILED (reason=timeout); guard new runs with a deadline. Config via settings.
@@ -69,6 +69,18 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
   - the 5 current stale pendings resolved (FAILED/timeout), not silently deleted.
   - unit test: a run past TTL auto-transitions.
   - Overview "Awaiting approval"/pending counts reflect reality.
+- **Evidence (2026-12-13)**:
+  - `executions.fail_stale(url, ttl)`: `UPDATE ... SET status='FAILED' WHERE status IN
+    ('PENDING','RUNNING') AND updated_at < now() - make_interval(secs=>ttl) RETURNING ...`, plus an
+    `execution.timeout` event per reaped run. AWAITING_APPROVAL excluded (HITL may wait for a human).
+  - Root cause of the stuck rows: `tests/integration/test_reliability.py::test_record_start_is_idempotent`
+    inserts a `reliability-test` PENDING and never finishes it — test litter, not a crash.
+  - Lifespan runs a reaper background task (same pattern as the sink): every
+    `reaper_interval_seconds` (60) calls fail_stale with `execution_ttl_seconds` (1800). Settings:
+    `reaper_enabled`, `execution_ttl_seconds`, `reaper_interval_seconds`. Metric `executions_reaped_total`.
+  - Live: PENDING 5 → 0 (resolved to FAILED, not deleted); metric exposed; 0.0 reaped at a clean start.
+  - `tests/integration/test_reaper.py`: old PENDING+RUNNING → FAILED; fresh PENDING + old
+    AWAITING_APPROVAL spared; timeout event recorded. Full suite 44 green; no new lint.
 
 ### 4. Workflows gallery: add debate + decomposition  (gap B/C5)  — status: TODO
 - **Why**: both exist in API, invisible in /workflows (shows only 3 of 5). Cheap UI + favicon nit.

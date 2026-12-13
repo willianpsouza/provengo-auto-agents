@@ -33,6 +33,28 @@ async def record_finish(database_url: str, state: ExecutionState) -> None:
         )
 
 
+async def fail_stale(database_url: str, ttl_seconds: float) -> list[str]:
+    """Fail executions stuck in PENDING/RUNNING longer than the TTL (crashed/abandoned runs that
+    never called record_finish). AWAITING_APPROVAL is excluded — a HITL pause may wait for a human.
+    Returns the reaped execution_ids and records an 'execution.timeout' event for each."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "UPDATE executions SET status='FAILED', updated_at=now() "
+            "WHERE status IN ('PENDING','RUNNING') "
+            "AND updated_at < now() - make_interval(secs => %s) "
+            "RETURNING execution_id",
+            (float(ttl_seconds),),
+        )
+        ids = [str(r[0]) for r in await cur.fetchall()]
+        for eid in ids:
+            await conn.execute(
+                "INSERT INTO execution_events (execution_id, event_type, status, payload) "
+                "VALUES (%s,'execution.timeout','FAILED',%s)",
+                (eid, Jsonb({"reason": "reaped: stale past TTL", "ttl_seconds": ttl_seconds})),
+            )
+    return ids
+
+
 async def record_event(
     database_url: str, execution_id: str, event_type: str, **fields: Any
 ) -> None:

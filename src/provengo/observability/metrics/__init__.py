@@ -38,6 +38,9 @@ investigator_instances = Gauge(
     f"{_NS}_investigator_instances",
     "Live investigatord NATS clients (should be 1; >1 means a reload leaked an orphan)",
 )
+executions_reaped_total = Counter(
+    f"{_NS}_executions_reaped_total", "Executions failed by the stale-run reaper",
+)
 
 
 def render() -> tuple[bytes, str]:

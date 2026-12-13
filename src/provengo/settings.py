@@ -57,6 +57,13 @@ class Settings(BaseSettings):
     enable_codex: bool = Field(default=True, alias="ENABLE_CODEX")
     enable_anthropic_agent: bool = Field(default=True, alias="ENABLE_ANTHROPIC_AGENT")
 
+    # Execution reaper (§13 reliability): a background sweep fails executions left PENDING/RUNNING
+    # past the TTL — a crashed/abandoned run never calls record_finish, so its row sits PENDING
+    # forever. AWAITING_APPROVAL (HITL) is never reaped: it may legitimately wait for a human.
+    reaper_enabled: bool = Field(default=True, alias="REAPER_ENABLED")
+    execution_ttl_seconds: int = Field(default=1800, alias="EXECUTION_TTL_SECONDS")
+    reaper_interval_seconds: int = Field(default=60, alias="REAPER_INTERVAL_SECONDS")
+
     # Observability (external telemetry off by default, §23)
     otel_enabled: bool = Field(default=False, alias="OTEL_ENABLED")
     otel_exporter_otlp_endpoint: str = Field(default="", alias="OTEL_EXPORTER_OTLP_ENDPOINT")

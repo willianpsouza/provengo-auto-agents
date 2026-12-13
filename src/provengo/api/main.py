@@ -53,14 +53,38 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
         sink_task = asyncio.create_task(_run_sink())
 
+    # Execution reaper (§13): periodically fail runs stuck PENDING/RUNNING past the TTL.
+    reaper_stop = asyncio.Event()
+    reaper_task: asyncio.Task[None] | None = None
+    if s.reaper_enabled:
+        from provengo.persistence.repositories import executions as _exe_repo
+
+        async def _run_reaper() -> None:
+            while not reaper_stop.is_set():
+                try:
+                    ids = await _exe_repo.fail_stale(s.database_url, s.execution_ttl_seconds)
+                    if ids:
+                        metrics.executions_reaped_total.inc(len(ids))
+                        log.warning("execution.reaped", count=len(ids), ids=ids[:10])
+                except Exception:  # noqa: BLE001 — a reaper hiccup must not crash the API
+                    log.exception("reaper.error")
+                try:
+                    await asyncio.wait_for(reaper_stop.wait(), timeout=s.reaper_interval_seconds)
+                except TimeoutError:
+                    pass
+
+        reaper_task = asyncio.create_task(_run_reaper())
+
     yield
 
     sink_stop.set()
-    if sink_task is not None:
-        try:
-            await asyncio.wait_for(sink_task, timeout=5)
-        except (TimeoutError, asyncio.CancelledError):
-            sink_task.cancel()
+    reaper_stop.set()
+    for task in (sink_task, reaper_task):
+        if task is not None:
+            try:
+                await asyncio.wait_for(task, timeout=5)
+            except (TimeoutError, asyncio.CancelledError):
+                task.cancel()
     log.info("api.shutdown")
 
 
