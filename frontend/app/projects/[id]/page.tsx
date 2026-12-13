@@ -16,6 +16,7 @@ const SEASON_ICON: Record<string, string> = {
 const WORKFLOWS = [
   ["engineering-council", "Engineering Council (multi-provider review)"],
   ["software-engineering-pipeline", "Software Pipeline (generate → build → test)"],
+  ["project-change", "Propose code change (diff in an isolated clone, no push)"],
 ];
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
@@ -28,6 +29,9 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const [tree, setTree] = useState<VirtueTree | null>(null);
   const [rt, setRt] = useState<ProjectRuntime | null>(null);
   const [rtErr, setRtErr] = useState(false);
+  const [change, setChange] = useState<
+    { execution_id: string; branch: string; changed: boolean; status: string } | null>(null);
+  const [applyMsg, setApplyMsg] = useState("");
 
   async function load() {
     const p = await fetch(`${API_BROWSER}/api/v1/projects/${id}`).then((r) => r.json());
@@ -52,16 +56,42 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
 
   async function launch() {
     if (!req.trim()) return;
-    setBusy(true); setMsg("running… (council/pipeline may take a minute)");
+    setBusy(true); setApplyMsg(""); setChange(null);
     try {
-      const r = await fetch(`${API_BROWSER}/api/v1/workflows/${wf}/execute`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requirement: req, project_id: id, auto_approve: true }),
-      }).then((x) => x.json());
-      setMsg(`done → ${r.status || "ok"} (execution ${String(r.execution_id || "").slice(0, 8)})`);
+      if (wf === "project-change") {
+        setMsg("proposing change in an isolated clone… (codegen + build/test may take minutes)");
+        const r = await fetch(`${API_BROWSER}/api/v1/projects/${id}/propose-change`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requirement: req }),
+        }).then((x) => x.json());
+        setMsg(`done → ${r.status || "ok"} (execution ${String(r.execution_id || "").slice(0, 8)}, `
+          + `branch ${r.branch || "?"}, changed=${r.changed})`);
+        if (r.execution_id) setChange({ execution_id: r.execution_id, branch: r.branch,
+          changed: !!r.changed, status: r.status });
+      } else {
+        setMsg("running… (council/pipeline may take a minute)");
+        const r = await fetch(`${API_BROWSER}/api/v1/workflows/${wf}/execute`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requirement: req, project_id: id, auto_approve: true }),
+        }).then((x) => x.json());
+        setMsg(`done → ${r.status || "ok"} (execution ${String(r.execution_id || "").slice(0, 8)})`);
+      }
       setReq(""); load(); loadTree();
     } catch (e) { setMsg(`error: ${e}`); }
     setBusy(false);
+  }
+
+  async function applyChange() {
+    if (!change) return;
+    setApplyMsg("applying (local branch ref, no push)…");
+    try {
+      const r = await fetch(`${API_BROWSER}/api/v1/projects/${id}/apply-change`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ execution_id: change.execution_id }),
+      }).then((x) => x.json());
+      setApplyMsg(r.ok ? `landed branch ${r.branch} into the repo (local ref only — review, then `
+        + `merge/push yourself)` : `error: ${r.detail || JSON.stringify(r)}`);
+    } catch (e) { setApplyMsg(`error: ${e}`); }
   }
 
   if (!proj) return <p className="muted">loading…</p>;

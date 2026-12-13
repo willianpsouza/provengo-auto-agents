@@ -117,6 +117,32 @@ class _BridgeClient:
             r.raise_for_status()
             return r.json()
 
+    async def _post(self, path: str, body: dict, timeout_s: float = 600.0) -> dict:
+        async with httpx.AsyncClient(timeout=timeout_s) as c:
+            r = await c.post(f"{self.base_url}{path}", json=body,
+                             headers={"X-Bridge-Token": self.token})
+            if r.status_code == 401:
+                raise PermissionError("agent-bridge rejected token")
+            if r.status_code == 400:
+                raise ValueError(r.json().get("error", "bad request"))
+            r.raise_for_status()
+            return r.json()
+
+    async def clone_project(self, project: str, workspace: str, branch: str) -> dict:
+        """Clone a project into a fresh writable workspace on a new branch (close-the-loop, §C1)."""
+        return await self._post("/project/clone",
+                                {"project": project, "workspace": workspace, "branch": branch})
+
+    async def commit_diff(self, workspace: str, message: str, base_sha: str) -> dict:
+        """Commit the agent's edits in the workspace clone and return the diff vs. the base."""
+        return await self._post("/workspace/commit-diff",
+                                {"workspace": workspace, "message": message, "base_sha": base_sha})
+
+    async def land_branch(self, project: str, workspace: str, branch: str) -> dict:
+        """B2 landing: fetch the proposed branch into the real project repo (local ref, no push)."""
+        return await self._post("/project/land-branch",
+                                {"project": project, "workspace": workspace, "branch": branch})
+
 
 class _AgentRuntimeProvider(AgentProvider):
     billing_mode = BillingMode.SUBSCRIPTION  # subscription-backed, NOT paid API

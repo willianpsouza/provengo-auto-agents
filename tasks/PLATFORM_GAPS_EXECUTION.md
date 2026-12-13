@@ -92,13 +92,37 @@ Source: E2E audit + probe read of 2026-12-13 (investigator `scan.go`, dashboard 
   `frontend/app/icon.svg` added (Next app-router auto-wires the favicon). Browser: /workflows renders
   all 5 DAGs; console 0 errors on both home and /workflows (the /favicon.ico 404 is gone).
 
-### 5. Close the loop — apply change back to the repo  (gap C1)  — status: TODO (DESIGN FIRST)
+### 5. Close the loop — apply change back to the repo  (gap C1)  — status: ✅ DONE (2026-12-13)
 - **Why**: biggest. Pipeline writes to `workspaces/`, nothing lands in the project repo → advisory only.
 - **Change (design before code)**: pipeline/council output → a git branch + diff inside a clone of the
   target project, HITL-gated, **never auto-push/merge** (human approval required; honors AGENTS.md).
   Surface the diff + "create branch/PR" as an explicit, approved action.
 - **Done-check** (to refine at design): run pipeline vs a project → produces a reviewable branch/diff
   in that project's workspace, gated; no push without explicit human approval.
+- **Design (approved: B1 + B2, validate on GoObjectStorage3)**: the project repo is never written by
+  the agent. It is cloned offline (`git clone --no-hardlinks`, confined to WORKSPACES) onto a new
+  branch `paa/<exec8>`; the agent edits the clone (workspace-write); a single-module Go project is
+  built/tested in the sandbox (go.work multi-module is not faked — gate "not verified"); the change
+  is committed and a unified diff persisted as the CHANGE.diff artifact. **B2 landing** is a separate,
+  explicit, human-triggered action: `git -C <proj> fetch <clone> <branch>:<branch>` creates a LOCAL
+  branch ref in the real repo — no push, no checkout, no merge, working tree untouched; refuses to
+  clobber an existing branch; reversible with `git branch -D`. B3 (PR to a remote) is deferred.
+- **Evidence (2026-12-13)**:
+  - Bridge: `/project/clone`, `/workspace/commit-diff`, `/project/land-branch` (confined; `_git`
+    helper; clone reports `has_go_work`; commit excludes `.gocache/.gopath/.config` scratch; sandbox
+    env `GOTELEMETRY=off` and drops `-mod=mod` under workspace mode). Client: clone_project/
+    commit_diff/land_branch. Workflow `project_change.py`; API `POST /projects/{id}/propose-change`
+    and `POST /projects/{id}/apply-change`. UI: project detail "Propose code change" + gated Apply.
+  - Plumbing validated deterministically first (clone → edit → commit-diff → land → branch ref in the
+    real repo, HEAD untouched, no push), then end-to-end with real codex codegen on GoObjectStorage3:
+    requirement "add docs/HEALTH.md", status COMPLETED, diff = only `docs/HEALTH.md` (clean, no
+    toolchain scratch), codex found the project's real `/health` + `/ready` endpoints and ports.
+    apply-change landed `paa/<exec>` as a local ref (tip = the PAA commit), working tree clean.
+  - Honest gate (§30): a go.work multi-module project is reported "not verified" rather than a faked
+    build pass; a single-module Go change would run build+test and fail→FAILED if it does not compile.
+  - Test branch + workspaces cleaned up after validation; GoObjectStorage3 back to master only.
+  - **Deferred**: generic build/test for multi-module (go.work) and non-Go projects (use the project's
+    own build_cmd/test_cmd from #2); B3 PR-to-remote.
 
 ---
 

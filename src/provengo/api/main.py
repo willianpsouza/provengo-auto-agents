@@ -494,6 +494,56 @@ async def onboard_project(project_id: str, body: OnboardRequest) -> dict[str, An
     return await projects_mod.onboard(s, project_id, proj["path"], runtime=body.runtime)
 
 
+class ProposeChangeRequest(BaseModel):
+    requirement: str
+    runtime: str = "codex"
+
+
+@app.post("/api/v1/projects/{project_id}/propose-change")
+async def propose_change(project_id: str, body: ProposeChangeRequest) -> dict[str, Any]:
+    """Close-the-loop (§C1): propose a real code change to the project in an isolated clone and
+    persist a reviewable diff. Does NOT touch the project repo — landing is a separate step."""
+    from provengo.workflows.project_change import run_project_change
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    try:
+        return await run_project_change(s, project_id, proj["path"], body.requirement,
+                                        languages=proj.get("languages") or [],
+                                        runtime=body.runtime)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
+
+
+class ApplyChangeRequest(BaseModel):
+    execution_id: str
+
+
+@app.post("/api/v1/projects/{project_id}/apply-change")
+async def apply_change(project_id: str, body: ApplyChangeRequest) -> dict[str, Any]:
+    """B2 landing (explicit human action): fetch the proposed branch into the real project repo as a
+    LOCAL branch ref only — no push, no checkout, no merge. The working tree stays untouched."""
+    from provengo.providers.agent_runtime import bridge_client
+    from provengo.workflows.project_change import branch_for, workspace_for
+    s = get_settings()
+    proj = await proj_repo.get_project(s.database_url, project_id)
+    if proj is None:
+        raise HTTPException(status_code=404, detail="project not found")
+    client = bridge_client(s.agent_bridge_url, s.agent_bridge_token)
+    try:
+        return await client.land_branch(proj["path"], workspace_for(body.execution_id),
+                                        branch_for(body.execution_id))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=502,
+                            detail=f"agent-bridge unavailable: {type(exc).__name__}") from exc
+
+
 @app.post("/api/v1/projects/onboard-existing-trees")
 async def onboard_existing_trees() -> dict[str, Any]:
     """Light-onboard every investigated project that already carries a virtue-tree.json:

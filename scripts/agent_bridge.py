@@ -383,6 +383,18 @@ def _go_modcache() -> str:
         return ""
 
 
+def _go_sandbox_env(cwd: str, base: str) -> dict:
+    """Go toolchain env for a sandbox run. `base` is where the toolchain writes (the host cwd, or
+    /ws inside the container). Telemetry is off so Go never pollutes the clone with ~/.config/go
+    files. `-mod=mod` is only forced OUTSIDE workspace mode: a project with a go.work is in
+    workspace mode, where -mod=mod is rejected by the toolchain."""
+    env = {"GOTELEMETRY": "off", "HOME": base,
+           "GOCACHE": f"{base}/.gocache", "GOPATH": f"{base}/.gopath"}
+    if not os.path.exists(os.path.join(cwd, "go.work")):
+        env["GOFLAGS"] = "-mod=mod"
+    return env
+
+
 def _run_sandbox_container(argv: list, cwd: str, timeout: int, network: bool) -> dict | None:
     """Run a Go toolchain command in an ephemeral, hardened container. None -> host fallback.
 
@@ -396,9 +408,9 @@ def _run_sandbox_container(argv: list, cwd: str, timeout: int, network: bool) ->
            "--security-opt", "no-new-privileges",
            "--read-only", "--tmpfs", "/tmp:exec",
            "--user", f"{uid}:{gid}",
-           "-v", f"{cwd}:/ws", "-w", "/ws",
-           "-e", "HOME=/ws", "-e", "GOFLAGS=-mod=mod",
-           "-e", "GOCACHE=/ws/.gocache", "-e", "GOPATH=/ws/.gopath"]
+           "-v", f"{cwd}:/ws", "-w", "/ws"]
+    for _k, _v in _go_sandbox_env(cwd, "/ws").items():
+        cmd += ["-e", f"{_k}={_v}"]
     modcache = _go_modcache()
     if modcache and not network:
         cmd += ["-v", f"{modcache}:/go/pkg/mod:ro", "-e", "GOMODCACHE=/go/pkg/mod"]
@@ -429,7 +441,7 @@ def _run_sandbox(argv: list, workspace: str, timeout: int, network: bool = False
             return {"ok": False, "error": "docker unavailable", "exit_code": -1,
                     "stdout": "", "stderr": "", "mode": "container"}
     binary = GO if argv[0] in ("go", "gofmt") else argv[0]
-    env = dict(os.environ, GOFLAGS="-mod=mod", GOCACHE=os.path.join(cwd, ".gocache"))
+    env = dict(os.environ, **_go_sandbox_env(cwd, cwd))
     try:
         proc = subprocess.run([binary, *argv[1:]], cwd=cwd, env=env,
                               capture_output=True, text=True, timeout=timeout)
@@ -438,6 +450,75 @@ def _run_sandbox(argv: list, workspace: str, timeout: int, network: bool = False
                 "mode": "host"}
     return {"ok": proc.returncode == 0, "exit_code": proc.returncode,
             "stdout": proc.stdout[-16000:], "stderr": proc.stderr[-16000:], "mode": "host"}
+
+
+def _git(cwd: str, *args: str, timeout: int = 120) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True,
+                          timeout=timeout)
+
+
+def _clone_project(project: str, workspace: str, branch: str) -> dict:
+    """Clone a project (read source, confined to PROJECTS_ROOT) into a fresh workspace (confined to
+    WORKSPACES) and check out a new branch. Offline local clone with --no-hardlinks so the agent's
+    writes can never reach the real project's object store. The project dir is only ever read."""
+    src = _proj_dir(project)
+    if not os.path.isdir(os.path.join(src, ".git")):
+        raise ValueError("project is not a git repository")
+    dst = _ws_dir(workspace)  # confines + creates the (empty) dir
+    if os.listdir(dst):
+        raise ValueError("workspace already exists and is not empty")
+    r = subprocess.run(["git", "clone", "--no-hardlinks", src, dst],
+                       capture_output=True, text=True, timeout=600)
+    if r.returncode != 0:
+        raise ValueError(f"clone failed: {r.stderr[-400:]}")
+    base_branch = _git(dst, "rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    base_sha = _git(dst, "rev-parse", "HEAD").stdout.strip()
+    cr = _git(dst, "checkout", "-b", branch)
+    if cr.returncode != 0:
+        raise ValueError(f"branch create failed: {cr.stderr[-200:]}")
+    return {"ok": True, "workspace": workspace, "branch": branch,
+            "base_branch": base_branch, "base_sha": base_sha,
+            "has_go_work": os.path.exists(os.path.join(dst, "go.work"))}
+
+
+def _commit_diff(workspace: str, message: str, base_sha: str) -> dict:
+    """Stage everything the agent changed in the workspace clone, commit it on the current branch
+    (local identity, not the host's), and return the unified diff against the clone's base commit."""
+    dst = _ws_dir(workspace)
+    if not os.path.isdir(os.path.join(dst, ".git")):
+        raise ValueError("workspace is not a git clone")
+    # Exclude toolchain scratch so the diff shows only the agent's change, not Go cache/telemetry.
+    _git(dst, "add", "-A", "--", ".", ":!.gocache", ":!.gopath", ":!.config")
+    staged = _git(dst, "diff", "--cached", "--name-only").stdout.strip()
+    changed = False
+    if staged:
+        cr = subprocess.run(
+            ["git", "-C", dst, "-c", "user.name=PAA", "-c", "user.email=paa@local",
+             "commit", "-q", "-m", message or "PAA proposed change"],
+            capture_output=True, text=True, timeout=60)
+        changed = cr.returncode == 0
+    diff = _git(dst, "diff", base_sha, "HEAD", timeout=60).stdout if changed else ""
+    files = (_git(dst, "diff", "--name-status", base_sha, "HEAD").stdout.splitlines()
+             if changed else [])
+    return {"ok": True, "changed": changed, "files": files, "diff": diff[:200000]}
+
+
+def _land_branch(project: str, workspace: str, branch: str) -> dict:
+    """B2 landing (explicit, human-triggered): fetch the proposed branch FROM the workspace clone
+    INTO the real project repo as a local branch ref only. No push, no checkout, no merge, the
+    working tree and current branch are untouched. Refuses to clobber an existing branch."""
+    proj = _proj_dir(project)
+    if not os.path.isdir(os.path.join(proj, ".git")):
+        raise ValueError("project is not a git repository")
+    ws = _ws_dir(workspace)
+    if _git(proj, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0:
+        raise ValueError(f"branch {branch} already exists in the project repo")
+    r = subprocess.run(["git", "-C", proj, "fetch", "--no-tags", ws, f"{branch}:{branch}"],
+                       capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise ValueError(f"land failed: {r.stderr[-400:]}")
+    return {"ok": True, "branch": branch,
+            "note": "local branch ref created; no push, working tree untouched"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -468,7 +549,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/run", "/sandbox", "/project/scan", "/project/runtime",
-                             "/project/virtue-artifact", "/project/scaffold"):
+                             "/project/virtue-artifact", "/project/scaffold",
+                             "/project/clone", "/workspace/commit-diff", "/project/land-branch"):
             return self._send(404, {"ok": False, "error": "not found"})
         if not self._authed():
             return self._send(401, {"ok": False, "error": "bad or missing X-Bridge-Token"})
@@ -518,6 +600,34 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as exc:
                 return self._send(500, {"ok": False, "error": str(exc)})
             return self._send(201, {"ok": True, **out})
+
+        if self.path == "/project/clone":
+            try:
+                out = _clone_project(req.get("project", ""), req.get("workspace", ""),
+                                     req.get("branch", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            except subprocess.TimeoutExpired:
+                return self._send(504, {"ok": False, "error": "clone timeout"})
+            return self._send(200, out)
+
+        if self.path == "/workspace/commit-diff":
+            try:
+                out = _commit_diff(req.get("workspace", ""), req.get("message", ""),
+                                   req.get("base_sha", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            return self._send(200, out)
+
+        if self.path == "/project/land-branch":
+            try:
+                out = _land_branch(req.get("project", ""), req.get("workspace", ""),
+                                   req.get("branch", ""))
+            except ValueError as exc:
+                return self._send(400, {"ok": False, "error": str(exc)})
+            except subprocess.TimeoutExpired:
+                return self._send(504, {"ok": False, "error": "land timeout"})
+            return self._send(200, out)
 
         runtime = req.get("runtime")
         prompt = req.get("prompt", "")
