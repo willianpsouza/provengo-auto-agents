@@ -72,11 +72,13 @@ app = FastAPI(
 )
 app.add_middleware(TrustedHostMiddleware,
                    allowed_hosts=get_settings().allowed_hosts + ["*.localhost"])
-# Dashboard (localhost:3100) is a separate origin; allow it to read the live SSE stream.
+# Dashboard (localhost:3100) is a separate origin; allow it to read the live SSE
+# stream and to drive the mutations it exposes (register, scaffold, onboard, cancel,
+# apply-coverage). Origin stays pinned to the local dashboard.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:3100", "http://127.0.0.1:3100"],
-    allow_methods=["GET"],
+    allow_methods=["GET", "POST"],
     allow_headers=["*"],
 )
 
@@ -466,6 +468,24 @@ async def onboard_project(project_id: str, body: OnboardRequest) -> dict[str, An
     if proj is None:
         raise HTTPException(status_code=404, detail="project not found")
     return await projects_mod.onboard(s, project_id, proj["path"], runtime=body.runtime)
+
+
+@app.post("/api/v1/projects/onboard-existing-trees")
+async def onboard_existing_trees() -> dict[str, Any]:
+    """Light-onboard every investigated project that already carries a virtue-tree.json:
+    register it and import its real tree (no agent run). Auto-discovers candidates from
+    the investigator's facts, so new ones are picked up without a hardcoded list."""
+    from provengo import projects as projects_mod
+    s = get_settings()
+    names = sorted(await fact_repo.all_facts_by_name(s.database_url))
+    apps: dict[str, Any] = {}
+    imported = 0
+    for name in names:
+        res = await projects_mod.import_existing_tree(s, name)
+        if res.get("ok"):
+            imported += 1
+            apps[name] = {"faces": res["faces"]}
+    return {"ok": True, "scanned": len(names), "imported": imported, "apps": apps}
 
 
 @app.get("/api/v1/projects/{project_id}/runtime")

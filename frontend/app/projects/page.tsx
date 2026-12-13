@@ -58,6 +58,17 @@ export default function Projects() {
     });
     setBusy(""); load();
   }
+  async function importTrees() {
+    setErr(""); setBusy("__trees__");
+    const r = await fetch(`${API_BROWSER}/api/v1/projects/onboard-existing-trees`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+    });
+    if (r.ok) {
+      const d = await r.json().catch(() => ({}));
+      setErr(`imported ${d.imported ?? 0} existing virtue tree(s)`);
+    } else { setErr(`import failed: ${r.status}`); }
+    setBusy(""); load();
+  }
 
   function badge(s: string) {
     return s === "onboarded" ? "b-ok" : s === "error" ? "b-bad" :
@@ -115,7 +126,13 @@ export default function Projects() {
         Virtue Tree. Agents build from there.
       </p>
 
-      <h2>Registered</h2>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 4 }}>
+        <h2 style={{ margin: 0 }}>Registered</h2>
+        <button className="btn" disabled={busy === "__trees__"} onClick={importTrees}
+          title="Register every investigated project that already ships a docs/virtue-tree.json and import its real tree">
+          {busy === "__trees__" ? "importing…" : "Onboard apps with existing trees"}
+        </button>
+      </div>
       <table>
         <thead><tr><th>Name</th><th>Status</th><th>Signals</th><th>Languages</th><th>Onboarded by</th><th></th></tr></thead>
         <tbody>

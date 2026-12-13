@@ -110,3 +110,23 @@ async def onboard(settings: Settings, project_id: str, path: str,
         await repo.set_status(settings.database_url, project_id, "error")
         log.error("project.onboard.failed", error=f"{type(exc).__name__}: {exc}")
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+
+
+async def import_existing_tree(settings: Settings, name: str) -> dict[str, Any]:
+    """Light onboarding for a project that already carries a virtue-tree.json (real
+    decision history): register it (idempotent) and import its tree through the PAA
+    model + recompute — no agent run. Skips projects without an artifact."""
+    client = bridge_client(settings.agent_bridge_url, settings.agent_bridge_token)
+    try:
+        art = await client.project_virtue_artifact(name)
+    except Exception as exc:  # noqa: BLE001 — bridge hiccup on one project isn't fatal
+        return {"ok": False, "present": False, "error": type(exc).__name__}
+    if not (art.get("present") and isinstance(art.get("tree"), dict)):
+        return {"ok": False, "present": False}
+    tree = vt.import_external(art["tree"])
+    proj = await repo.create_project(settings.database_url, name, name)
+    await vt_repo.upsert_tree(settings.database_url, proj["id"], tree)
+    await repo.set_status(settings.database_url, proj["id"], "onboarded")
+    faces = len({b["face"] for b in tree["branches"]["items"]})
+    log.info("project.tree_imported", name=name, project_id=proj["id"], faces=faces)
+    return {"ok": True, "present": True, "project_id": proj["id"], "faces": faces}
