@@ -29,8 +29,18 @@ export type Event = {
 };
 export type ExecutionDetail = Execution & { events: Event[]; artifacts: Artifact[] };
 
+export type Monitor = {
+  investigator: { instances: number | null; expected: number; ok: boolean };
+  facts: {
+    facts_total: number; projects_tracked: number;
+    last_ingest_at: string | null; facts_by_kind: Record<string, number>;
+  };
+  db_connections: { used: number; max: number };
+};
+
 export const api = {
   health: () => get<{ status: string }>("/api/v1/health"),
+  monitor: () => get<Monitor>("/api/v1/internal/monitor"),
   ready: () => get<{ ready: boolean; providers: Record<string, unknown> }>("/api/v1/ready"),
   providers: () => get<Provider[]>("/api/v1/providers"),
   models: () => get<Array<{ provider: string; id: string }>>("/api/v1/models"),

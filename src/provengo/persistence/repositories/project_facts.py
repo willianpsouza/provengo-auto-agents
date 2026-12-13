@@ -43,3 +43,35 @@ async def all_facts_by_name(database_url: str) -> dict[str, dict[str, Any]]:
     for name, kind, data in rows:
         out.setdefault(name, {})[kind] = data
     return out
+
+
+async def stats(database_url: str) -> dict[str, Any]:
+    """Aggregate counts for the monitoring surface: how many projects the
+    investigator tracks, how many facts it has written, the per-kind spread,
+    and when the last fact landed. Cheap enough to poll from a dashboard."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute(
+            "SELECT count(*) AS facts, count(DISTINCT path) AS projects, "
+            "max(updated_at) AS last_ingest FROM project_facts")
+        facts, projects, last_ingest = (await cur.fetchone())
+        cur = await conn.execute(
+            "SELECT kind, count(*) FROM project_facts GROUP BY kind ORDER BY kind")
+        by_kind = dict(await cur.fetchall())
+    return {
+        "facts_total": int(facts or 0),
+        "projects_tracked": int(projects or 0),
+        "last_ingest_at": last_ingest.isoformat() if last_ingest else None,
+        "facts_by_kind": by_kind,
+    }
+
+
+async def db_connections(database_url: str) -> dict[str, int]:
+    """Postgres connection usage vs. the server cap — the ceiling the per-fact
+    connect pattern pushes against when a developer has hundreds of projects."""
+    async with await _conn(database_url) as conn:
+        cur = await conn.execute("SELECT count(*) FROM pg_stat_activity")
+        (used,) = await cur.fetchone()
+        cur = await conn.execute("SELECT setting::int FROM pg_settings "
+                                 "WHERE name='max_connections'")
+        (cap,) = await cur.fetchone()
+    return {"used": int(used), "max": int(cap)}

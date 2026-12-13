@@ -19,6 +19,7 @@ const NAV: [string, string, string][] = [
   ["/workflows", "Workflows", "M6 3v12M6 15a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 6a9 9 0 0 1-9 9"],
   ["/executions", "Executions", "M5 3l14 9-14 9z"],
   ["/evaluations", "Evaluation Lab", "M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"],
+  ["/system", "System", "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20M12 6v6l4 2"],
 ];
 
 export function titleFor(path: string): string {

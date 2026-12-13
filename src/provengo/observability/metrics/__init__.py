@@ -31,6 +31,13 @@ active_executions = Gauge(
 tokens_total = Counter(
     f"{_NS}_tokens_total", "Token consumption when reported", ["provider", "kind"],
 )
+facts_ingested_total = Counter(
+    f"{_NS}_facts_ingested_total", "Investigator facts written to the sink", ["kind"],
+)
+investigator_instances = Gauge(
+    f"{_NS}_investigator_instances",
+    "Live investigatord NATS clients (should be 1; >1 means a reload leaked an orphan)",
+)
 
 
 def render() -> tuple[bytes, str]:

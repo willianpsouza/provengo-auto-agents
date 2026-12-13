@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json as _json
+import os
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -115,6 +116,50 @@ async def health() -> dict[str, str]:
 async def prometheus_metrics() -> Response:
     body, content_type = metrics.render()
     return Response(content=body, media_type=content_type)
+
+
+async def _investigator_instances() -> int | None:
+    """Count live investigatord NATS clients via the NATS monitoring port.
+    Returns None if the monitor is unreachable, so one missing probe doesn't
+    sink the whole snapshot."""
+    url = os.getenv("NATS_MONITOR_URL", "http://nats:8222").rstrip("/") + "/connz"
+
+    def _fetch() -> int:
+        import json as j
+        import urllib.request
+        with urllib.request.urlopen(url, timeout=3) as r:  # noqa: S310 — fixed local monitor
+            data = j.load(r)
+        named = sum(1 for c in data.get("connections", [])
+                    if str(c.get("name", "")).startswith("investigatord"))
+        return named or int(data.get("num_connections", 0))
+
+    try:
+        return await asyncio.to_thread(_fetch)
+    except Exception:  # noqa: BLE001 — monitoring is best-effort
+        return None
+
+
+@app.get("/api/v1/internal/monitor")
+async def monitor() -> dict[str, Any]:
+    """Operational snapshot for the dashboard. Surfaces the two ways the investigator
+    load can take the API down: orphaned investigatord copies (instances should be 1;
+    a reload that leaks one makes the fact fan-out multiply) and Postgres connection
+    exhaustion (every fact opens a fresh connection, so hundreds of projects crowd the
+    max_connections ceiling). Cheap enough to poll."""
+    s = get_settings()
+    st = await fact_repo.stats(s.database_url)
+    dbc = await fact_repo.db_connections(s.database_url)
+    instances = await _investigator_instances()
+    metrics.investigator_instances.set(instances if instances is not None else 0)
+    return {
+        "investigator": {
+            "instances": instances,          # None => NATS monitor unreachable
+            "expected": 1,
+            "ok": instances is not None and instances <= 1,
+        },
+        "facts": st,
+        "db_connections": dbc,
+    }
 
 
 @app.get("/api/v1/ready")
@@ -360,6 +405,7 @@ async def ingest_fact(body: FactIn,
         raise HTTPException(status_code=401, detail="bad or missing X-Internal-Token")
     await fact_repo.upsert_fact(s.database_url, body.path, body.kind, body.name,
                                 body.data, body.ts)
+    metrics.facts_ingested_total.labels(kind=body.kind).inc()
     return {"ok": True}
 
 
