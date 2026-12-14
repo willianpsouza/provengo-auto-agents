@@ -1,0 +1,11 @@
+id: writing-plans
+name: Writing Plans
+version: 1.0.0
+enabled: true
+phase: plan
+description: >
+  Write a task-by-task implementation plan a fresh engineer could execute.
+when_to_use: >
+  After a spec/requirements exist for a multi-step task, before touching code.
+source: superpowers (github.com/obra/superpowers), distilled
+body: skill.md

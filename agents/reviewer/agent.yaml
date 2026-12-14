@@ -21,4 +21,8 @@ approval:
   deployment: required
 data_policy:
   external_transmission: denied
+
+skills:
+  - verification-before-completion
+
 prompt: system.md

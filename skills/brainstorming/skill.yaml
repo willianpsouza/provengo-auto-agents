@@ -1,0 +1,11 @@
+id: brainstorming
+name: Brainstorming
+version: 1.0.0
+enabled: true
+phase: brainstorm
+description: >
+  Find out what is actually wanted, and why, before building anything.
+when_to_use: >
+  Before any creative work — a new feature, component, behavior change, or plan.
+source: superpowers (github.com/obra/superpowers), distilled
+body: skill.md

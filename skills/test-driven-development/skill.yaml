@@ -1,0 +1,11 @@
+id: test-driven-development
+name: Test-Driven Development
+version: 1.0.0
+enabled: true
+phase: build
+description: >
+  Write the test first, watch it fail, write the minimal code to pass.
+when_to_use: >
+  Implementing any feature or bugfix, before writing implementation code.
+source: superpowers (github.com/obra/superpowers), distilled
+body: skill.md

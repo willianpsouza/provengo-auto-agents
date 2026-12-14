@@ -20,6 +20,11 @@ tools:
   - read_source
   - inspect_diff
 
+skills:
+  - brainstorming
+  - writing-plans
+  - verification-before-completion
+
 workspace:
   isolation: worktree
   sandbox: true

@@ -1,0 +1,11 @@
+id: verification-before-completion
+name: Verification Before Completion
+version: 1.0.0
+enabled: true
+phase: verify
+description: >
+  Evidence before claims, always. No completion claim without fresh verification output.
+when_to_use: >
+  About to claim work is complete, fixed, or passing — before committing or opening a PR.
+source: superpowers (github.com/obra/superpowers), distilled
+body: skill.md

@@ -130,9 +130,21 @@ def build_sequential_pipeline(
     return graph
 
 
-def load_registry(settings: Settings, agents_dir: str = "agents") -> AgentRegistry:
+def load_registry(settings: Settings, agents_dir: str = "agents",
+                  skills_dir: str = "skills") -> AgentRegistry:
     from pathlib import Path
+
+    from provengo.engine.skills import compose_system_prompt, load_skills
 
     reg = AgentRegistry(Path(agents_dir))
     reg.load()
+    # Compose each agent's declared process skills into its prompt (config, no engine change).
+    try:
+        skills = load_skills(skills_dir)
+    except OSError:
+        return reg
+    for agent in reg.list():
+        if agent.skills:
+            agent.system_prompt = compose_system_prompt(
+                agent.system_prompt or agent.name, agent.skills, skills)
     return reg

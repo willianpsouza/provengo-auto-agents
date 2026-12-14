@@ -256,6 +256,14 @@ async def agents() -> list[dict[str, Any]]:
     return [a.model_dump(exclude={"system_prompt"}) for a in reg.list()]
 
 
+@app.get("/api/v1/skills")
+async def skills() -> list[dict[str, Any]]:
+    from provengo.engine.skills import load_skills
+
+    reg = load_skills()
+    return [s.model_dump(exclude={"body_text"}) for s in reg.list()]
+
+
 @app.post("/api/v1/workflows/{workflow_id}/execute")
 async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
     s = get_settings()

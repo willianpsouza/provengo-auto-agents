@@ -1,0 +1,11 @@
+id: systematic-debugging
+name: Systematic Debugging
+version: 1.0.0
+enabled: true
+phase: debug
+description: >
+  Find the root cause before attempting any fix. Symptom fixes are failure.
+when_to_use: >
+  Any bug, test failure, or unexpected behavior, before proposing fixes.
+source: superpowers (github.com/obra/superpowers), distilled
+body: skill.md

@@ -21,4 +21,10 @@ approval:
   deployment: required
 data_policy:
   external_transmission: denied
+
+skills:
+  - test-driven-development
+  - systematic-debugging
+  - verification-before-completion
+
 prompt: system.md

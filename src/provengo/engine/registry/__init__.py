@@ -42,6 +42,7 @@ class AgentDefinition(BaseModel):
     model: ModelConfig = Field(default_factory=ModelConfig)
     execution: ExecutionConfig = Field(default_factory=ExecutionConfig)
     tools: list[str] = Field(default_factory=list)
+    skills: list[str] = Field(default_factory=list)  # process skills composed into the prompt
     workspace: WorkspaceConfig = Field(default_factory=WorkspaceConfig)
     approval: ApprovalConfig = Field(default_factory=ApprovalConfig)
     data_policy: DataPolicy = Field(default_factory=DataPolicy)
