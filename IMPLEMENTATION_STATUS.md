@@ -99,15 +99,38 @@ System · Workflows all render with correct data, **0 console errors**. System: 
 healthy, 91 projects, 637 facts (fresh), PG 7/100, 22ms latency, 7 probes × 91. Full pytest 44 green;
 investigator go build/vet/test green.
 
+**Full-stack generation — Next.js + Go, end-to-end (2026-12-13).** PAA now generates BOTH tiers of
+a web app and verifies each honestly. Canonical stack as data (`src/provengo/stacks.py`, `NEXTJS_GO`)
+derived from the real portfolio (ProvengoManager / ProvengoONE / ProvengoOnFlow all ship Next.js 16 +
+React 19 + TS + Tailwind 4 + zustand + vitest over Go/go-chi). New `full-stack-pipeline`
+(`workflows/fullstack/pipeline.py`): spec (llama) → codex codegen per tier → build/test gate →
+bounded fix. Honest gate (§30): COMPLETED only if backend `go build`+`go test` AND frontend
+`npm install`+`next build`+vitest all pass. Build sandbox extended with a node path
+(`node:24-alpine`, allow {npm,npx,node}); **confined network** granted only to dependency-fetching
+npm verbs (ci/install/update/add) — all else `--network none`; hardening unchanged (read-only
+rootfs, non-root, capped, no-new-privileges, --rm). API: `POST /api/v1/workflows/full-stack-pipeline/execute`.
+- Sandbox node path proven in isolation: `node --version` → v24.18.0 (container, net off);
+  `npm install` → net on (bridge), package fetched, node_modules populated, in hardened container.
+- Proof run (exec `2663f65a`, **COMPLETED**): codex generated a real Tasks app — backend main.go
+  166 LOC (chi, 5 CRUD routes under /api/tasks, CORS for :3000) + main_test.go 78 LOC; frontend App
+  Router with a zustand store fetching the backend + a vitest test. Gates: backend go build/test ok
+  (`ok taskapi 0.001s`); frontend install + next build + vitest (1 passed). `b4f4d23`
+
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
-- Go build/test now runs in an ephemeral hardened golang container orchestrated by the host bridge
-  (no-net default, read-only rootfs, non-root, mem/cpu/pids capped, offline host modcache mounted
-  ro). SANDBOX_MODE=auto|host|container. No DinD in the app, by design.
+- Build/test runs in ephemeral hardened containers orchestrated by the host bridge: Go in
+  golang:1.26-alpine (net off, offline host modcache mounted ro), Node in node:24-alpine (net
+  granted only to dependency-fetching npm verbs). Both: read-only rootfs, non-root, mem/cpu/pids
+  capped, no-new-privileges, --rm. SANDBOX_MODE=auto|host|container. No DinD in the app, by design.
+- full-stack-pipeline app name: the `app` request field didn't propagate in the proof run (landed
+  in the default `workspaces/fullstack-app`); workspace naming only, gates unaffected — minor fix TODO.
 - MCP adapters not yet implemented (deferred by user; Phase 4 to resume — see phase4-backlog).
 - project-change gate (item #5): generic build/test only for single-module Go. go.work multi-module
   and non-Go projects are reported "not verified" (diff still produced); wiring the project's own
   build_cmd/test_cmd (from #2 capability profile) is deferred. B3 (open a PR to a remote) deferred.
+  NOTE: the full-stack-pipeline now DOES verify a Node/Next.js tier (install+build+vitest) alongside
+  Go — but for GENERATED apps on the fixed house stack, not yet for arbitrary existing projects'
+  own build_cmd/test_cmd. Generalizing per-project remains the open gap.
 - Dart/Flutter (#6): language + libraries detected; Flutter framework is not separately flagged
   (avoids false positives on pure-Dart projects).
 - Archive: covers the 21 registered project rows (the UI list). The mapper still probes the ~70
