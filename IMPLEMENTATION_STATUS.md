@@ -137,7 +137,19 @@ process/skill discipline for agents (brainstorm→plan→TDD-first→verify); **
 compression on agent prompts/handoffs (never on code); **context-mode** (github.com/mksglu/context-mode,
 ~35k★) → keep large tool output out of agent context (SQLite/FTS retrieval) for the 91-repo scale;
 **Impeccable** → output quality (done for generated frontends above; PAA's own dashboard is a follow-up).
-First target (Impeccable) shipped; the other three are backlog.
+Order shipped: Impeccable → Superpowers. caveman + context-mode remain backlog.
+
+**Superpowers — config-driven process-skill system (2026-12-14).** Adopt the Superpowers pattern (a
+composable skill library loaded on demand) into PAA, mirroring the agent registry. `SkillRegistry`
+(`src/provengo/engine/skills/`) loads `skills/<id>/skill.yaml` + `skill.md` and validates; adding a
+skill needs no engine change. 5 seed skills distilled faithfully from Superpowers (attributed):
+brainstorming, writing-plans, test-driven-development, systematic-debugging,
+verification-before-completion. `AgentDefinition.skills: [ids]` → `load_registry` composes the
+declared skills into each agent's prompt (architect, qa, reviewer opt in). API `GET /api/v1/skills`;
+`./skills` mounted ro. Proof: /skills returns 5; architect.system_prompt (5146 chars) contains every
+skill marker while backend (no skills) is untouched; architect ran COMPLETED with the composed
+prompt; 49/49 tests (5 new in `test_skills.py`). `40959c2` — behavioral TDD-first rewiring of the
+codegen flow is a deferred follow-up (the Superpowers option-3 scope).
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
