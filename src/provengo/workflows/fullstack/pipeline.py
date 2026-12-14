@@ -14,8 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
+from provengo.design.house_design import (
+    DESIGN_BRIEF_VERSION,
+    DESIGN_REVIEW_CHECKLIST,
+    OPERATE_DESIGN_BRIEF,
+)
 from provengo.engine.state import DataSensitivity, new_execution_state
 from provengo.observability import metrics
 from provengo.observability.logging import configure_logging, get_logger
@@ -28,6 +34,10 @@ from provengo.stacks import get_stack
 from provengo.tools.artifacts import ArtifactStore
 
 log = get_logger("fullstack")
+
+# Frontend source files the advisory design review reads (capped, best-effort).
+_REVIEW_FILES = ("app/page.tsx", "app/layout.tsx", "app/globals.css",
+                 "components/tasks.tsx", "store/tasks.ts")
 
 _BACKEND_GEN = (
     "Create a complete, minimal, idiomatic Go module in the CURRENT directory (the backend).\n"
@@ -75,6 +85,34 @@ async def _spec(settings: Settings, requirement: str, stack: dict[str, Any]) -> 
             ChatMessage(role="user", content=requirement)],
         temperature=0.1, timeout_seconds=300))
     return resp.text
+
+
+def _read_frontend_source(fe_ws: str, limit: int = 12000) -> str:
+    """Concatenate the key generated frontend files for the design review (best-effort, capped)."""
+    root = Path("/app/workspaces") / fe_ws
+    parts: list[str] = []
+    for rel in _REVIEW_FILES:
+        f = root / rel
+        try:
+            parts.append(f"// {rel}\n{f.read_text(encoding='utf-8')}")
+        except OSError:
+            continue
+    return ("\n\n".join(parts))[:limit]
+
+
+async def _design_review(settings: Settings, fe_ws: str) -> str:
+    """Advisory design review of the generated frontend by the local Llama model (free)."""
+    source = _read_frontend_source(fe_ws)
+    if not source.strip():
+        return "No material design issues."  # nothing readable; don't block
+    gw = build_default_gateway(settings)
+    provider = gw.model_provider("llama")
+    resp = await provider.chat(ChatRequest(
+        model=settings.llama_default_model,
+        messages=[ChatMessage(role="system", content=DESIGN_REVIEW_CHECKLIST),
+                  ChatMessage(role="user", content=f"Frontend source:\n\n{source}")],
+        temperature=0.1, timeout_seconds=300))
+    return resp.text.strip()
 
 
 async def run_fullstack_pipeline(
@@ -138,11 +176,30 @@ async def run_fullstack_pipeline(
             gb = await gate_backend()
         gates["backend"] = gb
 
-        # Frontend: generate → gate → bounded fix.
+        # Frontend: generate (with the house design brief) → advisory design review → gate → fix.
         log.info("fullstack.frontend.codegen", workspace=fe_ws)
-        await gen(fe_ws, f"{_FRONTEND_GEN}\n\nRequirement:\n{requirement}\n\nSpec:\n{spec}")
+        await gen(fe_ws, f"{_FRONTEND_GEN}\n\n{OPERATE_DESIGN_BRIEF}\n\n"
+                  f"Requirement:\n{requirement}\n\nSpec:\n{spec}")
         await exe_repo.record_event(settings.database_url, exec_id, "frontend.codegen.done",
                                     provider_id="codex")
+
+        # Advisory design review (local llama, free): findings persisted, then one build-safe
+        # refinement pass by codex. This never sets pass/fail — design is not a faked gate; the
+        # honest build/test gate below runs AFTER the refinement, so a bad edit is still caught.
+        review = await _design_review(settings, fe_ws)
+        await store.put(exec_id, "design", "DESIGN_REVIEW.md",
+                        f"# Frontend design review (brief v{DESIGN_BRIEF_VERSION}, advisory)\n\n"
+                        f"{review}")
+        await exe_repo.record_event(settings.database_url, exec_id, "frontend.design_review",
+                                    provider_id="llama")
+        if review and "no material design issues" not in review.lower():
+            await gen(fe_ws, "Apply these design refinements in the current directory. Keep the "
+                      "app building (`next build`) and its vitest test passing; do not use "
+                      "next/font/google. Make only the changes listed, preserving behavior.\n\n"
+                      f"{review}")
+            await exe_repo.record_event(settings.database_url, exec_id, "frontend.design_fix",
+                                        provider_id="codex")
+
         gf = await gate_frontend()
         for i in range(max_fixes):
             if gf["ok"]:
@@ -179,6 +236,7 @@ async def run_fullstack_pipeline(
     metrics.executions_total.labels("full-stack-pipeline", init["status"]).inc()
     return {
         "execution_id": exec_id, "status": init["status"], "stack": stack["name"], "app": app,
+        "design_brief": DESIGN_BRIEF_VERSION,
         "backend": {"build_ok": bool(gb["build"].get("ok")), "test_ok": bool(gb["test"].get("ok")),
                     "build_tail": (gb["build"].get("stderr") or "")[-800:],
                     "test_tail": (gb["test"].get("stdout") or "")[-800:]},
