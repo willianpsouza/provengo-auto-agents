@@ -115,6 +115,29 @@ rootfs, non-root, capped, no-new-privileges, --rm). API: `POST /api/v1/workflows
   166 LOC (chi, 5 CRUD routes under /api/tasks, CORS for :3000) + main_test.go 78 LOC; frontend App
   Router with a zustand store fetching the backend + a vitest test. Gates: backend go build/test ok
   (`ok taskapi 0.001s`); frontend install + next build + vitest (1 passed). `b4f4d23`
+- E2E homologation (live, Playwright): generated app started for real (Go backend :8080 native +
+  Next.js frontend :3000 in a node:24 container). Page loaded, task added via the browser UI
+  (count 1→2), round-trip confirmed on the backend (`id:2` persisted). 0 functional console errors.
+
+**Design quality — Impeccable-grade generated frontends (2026-12-14).** Ported the Impeccable skill's
+Operate-mode quality floor (craft-floor + operate) into PAA as data (`src/provengo/design/house_design.py`,
+`OPERATE_DESIGN_BRIEF` v1.0.0) — codex has no access to the skill, so the rules travel in the prompt.
+Frontend codegen now injects the brief; an advisory design review (local llama, free) reads the
+generated source, writes `DESIGN_REVIEW.md`, and drives one build-safe refinement pass by codex
+BEFORE the honest build/test gate (a bad edit is still caught). Design is never a faked pass/fail.
+- Proof (exec `3dafa0f1`, **COMPLETED**, brief 1.0.0): same requirement/base prompt as the plain run;
+  review flagged 8 concrete refinements (tuned sans, fixed rem scale, restrained green palette,
+  component states, skeleton loading, teaching empty state, themed `::selection`, contrast); codex
+  applied them; all gates still green. Live homologation: plain single column → app-shell with
+  sidebar nav, accent, drawn icons, status badges, labeled fields and real hierarchy. `2ed568b`
+
+**Plugin adoption — levelling up (2026-12-14, direction set).** Map recognized Claude-Code plugins to
+PAA's weak spots, adopting the *pattern* (these are CC skills, not Python libs): **Superpowers** →
+process/skill discipline for agents (brainstorm→plan→TDD-first→verify); **caveman** → token/cost
+compression on agent prompts/handoffs (never on code); **context-mode** (github.com/mksglu/context-mode,
+~35k★) → keep large tool output out of agent context (SQLite/FTS retrieval) for the 91-repo scale;
+**Impeccable** → output quality (done for generated frontends above; PAA's own dashboard is a follow-up).
+First target (Impeccable) shipped; the other three are backlog.
 
 ## Known limitations (honest)
 - LangGraph msgpack warns on AgentResult deserialize ("blocked in future version") — works now; register serde later.
