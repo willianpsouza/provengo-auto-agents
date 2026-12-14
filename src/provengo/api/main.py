@@ -265,6 +265,11 @@ async def execute(workflow_id: str, body: ExecuteRequest) -> dict[str, Any]:
         result = await run_software_pipeline(s, body.requirement)
         await _record_run(result, body.project_id, body.requirement, "BACKEND")
         return result
+    if workflow_id == "full-stack-pipeline":
+        from provengo.workflows.fullstack.pipeline import run_fullstack_pipeline
+        result = await run_fullstack_pipeline(s, body.requirement)
+        await _record_run(result, body.project_id, body.requirement, "BACKEND")
+        return result
     if workflow_id == "engineering-council":
         _, result = await run_council(s, body.requirement, auto_approve=True)
         await _record_run(result, body.project_id, body.requirement, "ARCHITECTURE")
@@ -339,6 +344,24 @@ async def software_pipeline(body: PipelineRequest) -> dict[str, Any]:
 
     s = get_settings()
     result = await run_software_pipeline(s, body.requirement, workspace=body.workspace)
+    await _record_run(result, body.project_id, body.requirement, "BACKEND")
+    return result
+
+
+class FullstackRequest(BaseModel):
+    requirement: str
+    app: str = "fullstack-app"
+    stack: str | None = None
+    project_id: str | None = None
+
+
+@app.post("/api/v1/workflows/full-stack-pipeline/execute")
+async def fullstack_pipeline(body: FullstackRequest) -> dict[str, Any]:
+    from provengo.workflows.fullstack.pipeline import run_fullstack_pipeline
+
+    s = get_settings()
+    result = await run_fullstack_pipeline(s, body.requirement, app=body.app,
+                                          stack_name=body.stack)
     await _record_run(result, body.project_id, body.requirement, "BACKEND")
     return result
 
@@ -734,6 +757,11 @@ async def workflows() -> list[dict[str, Any]]:
          "edges": [["start", "spec"], ["spec", "codegen"], ["codegen", "build"],
                    ["build", "test"], ["test", "fix?"], ["fix?", "codegen"],
                    ["fix?", "gate"], ["gate", "end"]]},
+        {"id": "full-stack-pipeline",
+         "nodes": ["start", "spec", "be·gen", "be·gate", "fe·gen", "fe·gate", "gate", "end"],
+         "edges": [["start", "spec"], ["spec", "be·gen"], ["be·gen", "be·gate"],
+                   ["be·gate", "be·gen"], ["be·gate", "fe·gen"], ["fe·gen", "fe·gate"],
+                   ["fe·gate", "fe·gen"], ["fe·gate", "gate"], ["gate", "end"]]},
         {"id": "debate",
          "nodes": ["start", "propose", "rebut", "arbiter", "human_approval", "end"],
          "edges": [["start", "propose"], ["propose", "rebut"], ["rebut", "arbiter"],

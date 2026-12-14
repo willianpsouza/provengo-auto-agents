@@ -38,11 +38,26 @@ WORKSPACES = os.path.abspath(os.environ.get("AGENT_BRIDGE_WORKSPACES", "./worksp
 PROJECTS_ROOT = os.path.abspath(
     os.environ.get("AGENT_BRIDGE_PROJECTS", os.path.expanduser("~/Programas")))
 # Build/test tools allowed through /sandbox (no arbitrary host exec).
-_SANDBOX_BINARIES = {"go", "gofmt"}
-# Go container sandbox: run build/test in an ephemeral hardened container (no DinD in the app —
+_SANDBOX_GO_BINARIES = {"go", "gofmt"}
+# Node toolchain (frontend build/test). Matches the house standard (Next.js on node:24-alpine).
+_SANDBOX_NODE_BINARIES = {"npm", "npx", "node"}
+_SANDBOX_BINARIES = _SANDBOX_GO_BINARIES | _SANDBOX_NODE_BINARIES
+# Container sandbox: run build/test in an ephemeral hardened container (no DinD in the app —
 # the host bridge, which already has docker, orchestrates it). auto = container if docker present.
 SANDBOX_GO_IMAGE = os.environ.get("SANDBOX_GO_IMAGE", "golang:1.26-alpine")
+SANDBOX_NODE_IMAGE = os.environ.get("SANDBOX_NODE_IMAGE", "node:24-alpine")
 SANDBOX_MODE = os.environ.get("SANDBOX_MODE", "auto")  # auto | host | container
+
+
+def _sandbox_kind(argv0: str) -> str:
+    return "node" if argv0 in _SANDBOX_NODE_BINARIES else "go"
+
+
+def _node_needs_net(argv: list) -> bool:
+    """Only dependency-fetching npm verbs reach the registry; build/test stay offline (deps are
+    already in the workspace-mounted node_modules)."""
+    return (len(argv) >= 2 and argv[0] == "npm"
+            and argv[1] in {"ci", "install", "i", "update", "add"})
 # Marker files that identify a project's language/build/test (scan, no LLM).
 _MARKERS = ("go.mod", "package.json", "pyproject.toml", "requirements.txt", "Cargo.toml",
             "pom.xml", "build.gradle", "Makefile", "Dockerfile", "docker-compose.yml",
@@ -395,56 +410,82 @@ def _go_sandbox_env(cwd: str, base: str) -> dict:
     return env
 
 
-def _run_sandbox_container(argv: list, cwd: str, timeout: int, network: bool) -> dict | None:
-    """Run a Go toolchain command in an ephemeral, hardened container. None -> host fallback.
+def _node_sandbox_env(base: str) -> dict:
+    """Node/npm env for a sandbox run. Toolchain writes only under the mounted workspace (HOME
+    and npm cache), telemetry/notifiers off so builds are deterministic and chatter-free."""
+    return {"HOME": base, "npm_config_cache": f"{base}/.npmcache",
+            "npm_config_update_notifier": "false", "npm_config_fund": "false",
+            "npm_config_audit": "false", "CI": "true", "NEXT_TELEMETRY_DISABLED": "1"}
 
-    Hardening: no network by default, read-only rootfs (writes only to the mounted workspace
-    and a tmpfs /tmp), non-root (host uid), capped memory/cpus/pids, no privilege escalation.
+
+def _run_sandbox_container(argv: list, cwd: str, timeout: int, network: bool,
+                          kind: str = "go") -> dict | None:
+    """Run a build/test command in an ephemeral, hardened container. None -> host fallback.
+
+    Hardening: network off unless a dependency fetch needs it (npm ci/install), read-only rootfs
+    (writes only to the mounted workspace and a tmpfs /tmp), non-root (host uid), capped
+    memory/cpus/pids, no privilege escalation, --rm.
     """
     uid, gid = os.getuid(), os.getgid()
+    image = SANDBOX_NODE_IMAGE if kind == "node" else SANDBOX_GO_IMAGE
+    env = _node_sandbox_env("/ws") if kind == "node" else _go_sandbox_env(cwd, "/ws")
     cmd = [DOCKER, "run", "--rm",
            "--network", ("bridge" if network else "none"),
-           "--memory", "1g", "--cpus", "2", "--pids-limit", "256",
+           "--memory", ("2g" if kind == "node" else "1g"), "--cpus", "2",
+           "--pids-limit", ("512" if kind == "node" else "256"),
            "--security-opt", "no-new-privileges",
            "--read-only", "--tmpfs", "/tmp:exec",
            "--user", f"{uid}:{gid}",
            "-v", f"{cwd}:/ws", "-w", "/ws"]
-    for _k, _v in _go_sandbox_env(cwd, "/ws").items():
+    for _k, _v in env.items():
         cmd += ["-e", f"{_k}={_v}"]
-    modcache = _go_modcache()
-    if modcache and not network:
-        cmd += ["-v", f"{modcache}:/go/pkg/mod:ro", "-e", "GOMODCACHE=/go/pkg/mod"]
-    cmd += [SANDBOX_GO_IMAGE, *argv]
+    if kind == "go":
+        modcache = _go_modcache()
+        if modcache and not network:
+            cmd += ["-v", f"{modcache}:/go/pkg/mod:ro", "-e", "GOMODCACHE=/go/pkg/mod"]
+    cmd += [image, *argv]
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except FileNotFoundError:
         return None  # docker not actually runnable -> caller falls back to host
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "timeout", "exit_code": -1, "stdout": "",
-                "stderr": "", "mode": "container", "image": SANDBOX_GO_IMAGE}
+                "stderr": "", "mode": "container", "image": image}
     return {"ok": proc.returncode == 0, "exit_code": proc.returncode,
             "stdout": proc.stdout[-16000:], "stderr": proc.stderr[-16000:],
-            "mode": "container", "image": SANDBOX_GO_IMAGE, "network": network}
+            "mode": "container", "image": image, "network": network}
 
 
 def _run_sandbox(argv: list, workspace: str, timeout: int, network: bool = False) -> dict:
     if not argv or argv[0] not in _SANDBOX_BINARIES:
         return {"ok": False, "error": "binary not allowed", "exit_code": -1,
                 "stdout": "", "stderr": ""}
+    kind = _sandbox_kind(argv[0])
+    # Node only reaches the registry for dependency installs; Go honors the caller's request
+    # (host modcache serves offline builds otherwise).
+    net = _node_needs_net(argv) if kind == "node" else network
     cwd = _ws_dir(workspace)
     use_container = SANDBOX_MODE == "container" or (SANDBOX_MODE == "auto" and bool(DOCKER))
     if use_container and DOCKER:
-        res = _run_sandbox_container(argv, cwd, timeout, network)
+        res = _run_sandbox_container(argv, cwd, timeout, net, kind)
         if res is not None:
             return res
         if SANDBOX_MODE == "container":
             return {"ok": False, "error": "docker unavailable", "exit_code": -1,
                     "stdout": "", "stderr": "", "mode": "container"}
-    binary = GO if argv[0] in ("go", "gofmt") else argv[0]
-    env = dict(os.environ, **_go_sandbox_env(cwd, cwd))
+    # Host fallback (no docker). Node runs with the host toolchain; npm's own network applies.
+    if kind == "go":
+        binary = GO if argv[0] in ("go", "gofmt") else argv[0]
+        env = dict(os.environ, **_go_sandbox_env(cwd, cwd))
+    else:
+        binary = shutil.which(argv[0]) or argv[0]
+        env = dict(os.environ, **_node_sandbox_env(cwd))
     try:
         proc = subprocess.run([binary, *argv[1:]], cwd=cwd, env=env,
                               capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        return {"ok": False, "error": f"{argv[0]} toolchain not found on host", "exit_code": -1,
+                "stdout": "", "stderr": "", "mode": "host"}
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": "timeout", "exit_code": -1, "stdout": "", "stderr": "",
                 "mode": "host"}
@@ -561,7 +602,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"ok": False, "error": "invalid json"})
 
         if self.path == "/sandbox":
-            if not GO:
+            _a0 = (req.get("argv") or [""])[0]
+            if _a0 in _SANDBOX_GO_BINARIES and not GO:
                 return self._send(503, {"ok": False, "error": "go toolchain not found"})
             try:
                 out = _run_sandbox(req.get("argv", []), req.get("workspace", ""),
